@@ -1,0 +1,40 @@
+menu "WASD Camera Configuration"
+
+    config WASD_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+        help
+            Name of the 2.4 GHz Wi-Fi network. Maximum 32 bytes.
+            Set your local value with menuconfig; do not put credentials
+            in this file or in the shared sdkconfig.defaults.
+
+    config WASD_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+        help
+            Wi-Fi password. Maximum 64 bytes. Leave empty for an open network.
+            The local value is saved in sdkconfig and compiled into firmware.
+
+    config WASD_RECEIVER_IP
+        string "Receiver IPv4 address"
+        default "192.168.0.100"
+        help
+            IPv4 address of the phone or PC receiving the CAM2 UDP stream.
+            Set this to the actual receiver address on your Wi-Fi network.
+
+    config WASD_RECEIVER_PORT
+        int "Receiver UDP port"
+        range 1 65535
+        default 5000
+        help
+            Must match the receiving application. WASD Camera Android uses 5000.
+
+    config WASD_JPEG_QUALITY
+        int "JPEG quality (lower value = higher quality)"
+        range 0 63
+        default 10
+        help
+            OV2640 JPEG compression quality for VGA 640x480.
+            Lower values improve quality and increase network traffic.
+
+endmenu
