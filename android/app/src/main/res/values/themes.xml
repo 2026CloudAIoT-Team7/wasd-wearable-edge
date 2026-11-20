@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.WasdViewer" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#8DBDFF</item>
+        <item name="colorPrimaryVariant">#1B304D</item>
+        <item name="colorOnPrimary">#10151D</item>
+        <item name="colorSecondary">#8DBDFF</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowBackground">#10151D</item>
+    </style>
+</resources>

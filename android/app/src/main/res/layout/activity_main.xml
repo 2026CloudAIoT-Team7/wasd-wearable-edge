@@ -1,19 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    tools:context=".MainActivity">
-
-    <TextView
-        android:id="@+id/sample_text"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Hello World!"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
-
-</androidx.constraintlayout.widget.ConstraintLayout>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="#10151D">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:padding="16dp">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="WASD Camera" android:textSize="22sp" android:textStyle="bold" android:textColor="#FFFFFF" />
+        <TextView android:id="@+id/recording_indicator" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="● REC" android:textColor="#FF7373" android:textStyle="bold" android:visibility="invisible" />
+    </LinearLayout>
+    <TextView android:id="@+id/ip_address" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp" android:paddingBottom="8dp" android:textColor="#A7C9EF"
+        android:text="휴대폰 IP 확인 중" android:textIsSelectable="true" />
+    <ImageView android:id="@+id/preview" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:scaleType="fitCenter" android:background="#000000"
+        android:contentDescription="ESP32 카메라 실시간 영상" />
+    <TextView android:id="@+id/stats" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp" android:paddingTop="8dp" android:textColor="#B7C1CF"
+        android:text="640 × 480 · JPEG / UDP" android:textSize="13sp" />
+    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp" android:paddingVertical="8dp" android:textColor="#FFFFFF"
+        android:text="ESP32와 같은 Wi-Fi에 연결한 뒤 수신을 시작하세요." />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="12dp" android:orientation="horizontal">
+        <Button android:id="@+id/receive_button" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginHorizontal="4dp" android:text="수신 시작" />
+        <Button android:id="@+id/record_button" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginHorizontal="4dp" android:text="녹화 시작" android:enabled="false" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp" android:paddingBottom="8dp" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/save_location" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:text="저장: Movies/WasdViewer&#10;앱을 벗어나면 녹화가 종료됩니다."
+            android:textColor="#B7C1CF" android:textSize="12sp" />
+        <Button android:id="@+id/open_video" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            style="@style/Widget.MaterialComponents.Button.TextButton" android:text="영상 열기" android:enabled="false" />
+    </LinearLayout>
+</LinearLayout>
