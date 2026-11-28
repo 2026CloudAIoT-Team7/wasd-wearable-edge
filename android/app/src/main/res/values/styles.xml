@@ -1,0 +1,13 @@
+<resources>
+    <style name="DetectionTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#10151D</item>
+        <item name="android:colorAccent">#8DBDFF</item>
+    </style>
+    <style name="AnalysisButton">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">4dp</item>
+    </style>
+</resources>

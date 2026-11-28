@@ -1,3 +1,11 @@
 <resources>
-    <string name="app_name">WasdViewer</string>
+    <string name="app_name">WASD 분석</string>
+    <string name="analysis_title">객체 검출 테스트</string>
+    <string name="sample_test">샘플 테스트</string>
+    <string name="photo_analysis">사진 분석</string>
+    <string name="udp_start">UDP 수신</string>
+    <string name="analysis_idle">샘플, 사진 또는 ESP32 영상을 선택하세요.</string>
+    <string name="detection_preview">분석 이미지와 객체 검출 상자</string>
+    <string name="analysis_fps_pending">분석 FPS 측정 중</string>
+    <string name="analysis_fps">분석 %1$.1f FPS</string>
 </resources>

@@ -1,53 +1,48 @@
 plugins {
     alias(libs.plugins.android.application)
+    id("com.chaquo.python") version "17.2.0"
 }
 
 android {
-    namespace = "com.wasd.viewer"
-    ndkVersion = "28.2.13676358"
-    compileSdk {
-        version = release(37)
-    }
+    namespace = "com.wasd.detection"
+    compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.wasd.viewer"
+        applicationId = "com.wasd.detection"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
-
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-    }
-
-    buildTypes {
-        release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
-        }
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
+}
+
+// Check out the Python repository next to wasd.EM_Device, or pass -PobjectDetectedInfoDir=...
+val upstream = rootProject.file(providers.gradleProperty("objectDetectedInfoDir")
+    .getOrElse("../../object-detected-info"))
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        providers.gradleProperty("detectionBuildPython").orNull?.let { buildPython(it) }
+        pip { install("numpy==1.26.2") }
     }
-    buildFeatures {
-        viewBinding = true
+    sourceSets.getByName("main") {
+        srcDir(upstream)
+        include("object_detected_info/**/*.py", "examples/example_window.py")
     }
 }
 
+// Fail the detection build early if the separate checkout is missing.
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("PythonSources") }.configureEach {
+    inputs.file(upstream.resolve("object_detected_info/__init__.py"))
+    inputs.file(upstream.resolve("examples/example_window.py"))
+}
+
 dependencies {
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.constraintlayout)
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.material)
-    testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(libs.androidx.junit)
+    implementation(project(":camudp"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
 }

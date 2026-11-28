@@ -1,4 +1,14 @@
-# WASD Camera Android
+# WASD Android 앱
+
+Android Studio에서 이 폴더를 열고 목적에 맞는 실행 구성을 선택하세요.
+
+| 실행 구성 | 휴대폰 앱 | 용도 |
+|---|---|---|
+| `app` | WASD 분석 | [예제·사진·ESP32 영상으로 객체 검출 및 추적 테스트](app/README.md) |
+| `record` | WASD Record | ESP32 영상 미리보기와 MP4 녹화 |
+| `sensors` | WASD 센서 | 휴대폰 GPS와 나침반 확인 |
+
+## WASD Record · 영상 녹화
 
 Freenove ESP32-S3 + OV2640에서 보내는 VGA 640×480 JPEG 영상을 Wi-Fi UDP로 수신합니다.
 C++ 수신 → Kotlin 미리보기 → H.264 MP4 녹화 순서로 동작합니다. Android 10(API 29) 이상을 지원합니다.
@@ -7,7 +17,7 @@ C++ 수신 → Kotlin 미리보기 → H.264 MP4 녹화 순서로 동작합니�
 
 1. Android Studio에서 이 `android` 폴더를 열고 Gradle Sync를 완료하세요.
 2. 휴대폰의 개발자 옵션에서 USB 디버깅을 켜고 USB로 연결하세요. 휴대폰의 디버깅 허용 창을 승인하세요.
-3. Android Studio 상단에서 휴대폰을 선택하고 Run(▶)을 누르세요.
+3. Android Studio 상단에서 실행 구성 `record`와 휴대폰을 선택하고 Run(▶)을 누르세요.
 4. 휴대폰과 ESP32를 같은 공유기에 연결하세요. ESP32는 2.4GHz Wi-Fi를 사용합니다.
 5. ESP-IDF 터미널의 `glasses` 폴더에서 `idf.py menuconfig`를 실행하고
    **WASD Camera Configuration** 메뉴를 여세요. `Wi-Fi SSID`, `Wi-Fi password`를 설정하고,
@@ -55,16 +65,16 @@ Android Studio SDK Manager에서 SDK 37, NDK 28.2.13676358, CMake 3.22.1을 설�
 Gradle JVM은 Android Studio에 포함된 JBR 25를 사용합니다.
 
 ```bash
-./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+./gradlew :record:assembleDebug :record:testDebugUnitTest :record:lintDebug
 ```
 
-APK는 `app/build/outputs/apk/debug/app-debug.apk`에 생성됩니다.
-실제 기기가 연결되면 `./gradlew :app:connectedDebugAndroidTest`로 인코딩·저장 검증을 실행할 수 있습니다.
+APK는 `record/build/outputs/apk/debug/record-debug.apk`에 생성됩니다.
+실제 기기가 연결되면 `./gradlew :record:connectedDebugAndroidTest`로 인코딩·저장 검증을 실행할 수 있습니다.
 
 C++ 재조립 코드는 Android 기기 없이도 검사할 수 있습니다.
 
 ```bash
-cmake -S app/src/main/cpp -B /tmp/wasd-receiver-test
+cmake -S camudp/src/main/cpp -B /tmp/wasd-receiver-test
 cmake --build /tmp/wasd-receiver-test
 ctest --test-dir /tmp/wasd-receiver-test --output-on-failure
 ```

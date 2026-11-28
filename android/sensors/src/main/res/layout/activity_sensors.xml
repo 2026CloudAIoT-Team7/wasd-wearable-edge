@@ -1,0 +1,36 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fitsSystemWindows="true" android:fillViewport="true" android:background="#10151D">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/app_name" android:textColor="#FFFFFF" android:textSize="28sp"
+            android:textStyle="bold" />
+        <TextView style="@style/SectionLabel" android:layout_marginTop="32dp" android:text="@string/gps" />
+        <TextView android:id="@+id/coordinates" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:textSize="24sp" android:textColor="#FFFFFF" android:fontFamily="monospace"
+            android:textIsSelectable="true" />
+        <TextView android:id="@+id/gps_note" style="@style/ReadingNote" />
+        <Button android:id="@+id/location_action" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp" android:visibility="gone" />
+        <View android:layout_width="match_parent" android:layout_height="1dp"
+            android:layout_marginVertical="24dp" android:background="#324051" />
+        <TextView style="@style/SectionLabel" android:text="@string/compass" />
+        <TextView android:id="@+id/heading" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="44sp"
+            android:fontFamily="sans-serif-medium" android:text="@string/empty_value" />
+        <TextView style="@style/ReadingNote" android:text="@string/heading_reference" />
+        <TextView android:id="@+id/compass_note" style="@style/ReadingNote" />
+        <View android:layout_width="match_parent" android:layout_height="1dp"
+            android:layout_marginVertical="24dp" android:background="#324051" />
+        <TextView style="@style/SectionLabel" android:text="@string/send_section" />
+        <TextView style="@style/ReadingNote" android:text="@string/send_help" />
+        <Button android:id="@+id/send_location" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_marginTop="8dp"
+            android:enabled="false" android:text="@string/send_location" />
+        <TextView android:id="@+id/send_result" style="@style/ReadingNote"
+            android:accessibilityLiveRegion="polite" android:textIsSelectable="true" />
+    </LinearLayout>
+</ScrollView>
