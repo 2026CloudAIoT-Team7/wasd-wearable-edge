@@ -88,6 +88,22 @@ class MqttAudioTests(unittest.TestCase):
         self.assertTrue(duplicate.duplicate)
         self.assertEqual(duplicate.path.read_bytes(), before)
 
+    def test_variable_length_partial_final_chunk_and_restart(self):
+        pcm = self.pcm[:4098]
+        meta = {**self.meta, "samples": 2049, "duration_ms": 129, "bytes": len(pcm),
+                "chunks": 2, "crc32": f"{zlib.crc32(pcm):08x}"}
+        end = {key: meta[key] for key in self.end}
+        self.send_json("meta", meta)
+        self.chunk(0, pcm[:4096])
+        self.chunk(1, pcm[4096:])
+        saved = self.send_json("end", end)
+        self.assertEqual(saved.duration_ms, 129)
+        with wave.open(str(saved.path), "rb") as wav:
+            self.assertEqual(wav.getnframes(), 2049)
+            self.assertEqual(wav.readframes(2049), pcm)
+        self.receiver = AudioAssembler(self.directory.name)
+        self.assertTrue(self.send_json("meta", meta).duplicate)
+
     def test_conflicting_audio_id_does_not_replace_file(self):
         saved = self.transfer()
         before = saved.path.read_bytes()
@@ -99,6 +115,9 @@ class MqttAudioTests(unittest.TestCase):
     def test_metadata_limits_retained_and_unsafe_device(self):
         with self.assertRaises(ProtocolError):
             self.send_json("meta", {**self.meta, "bytes": 999999999})
+        with self.assertRaises(ProtocolError):
+            self.send_json("meta", {**self.meta, "samples": 80001, "duration_ms": 5001,
+                                    "bytes": 160002, "chunks": 40})
         with self.assertRaises(ProtocolError):
             self.receiver.handle(self.base + "meta", json.dumps(self.meta).encode(), retained=True)
         with self.assertRaises(ProtocolError):

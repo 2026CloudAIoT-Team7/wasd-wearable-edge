@@ -1,4 +1,5 @@
 #include "mqtt_transport.h"
+#include "vibration.h"
 
 #include <ctype.h>
 #include <inttypes.h>
@@ -33,6 +34,13 @@ typedef struct {
     bool ok;
 } audio_ack_t;
 
+typedef struct {
+    char request_id[49];
+    uint16_t duration_ms;
+    uint8_t intensity;
+    bool applied;
+} vibration_command_t;
+
 static const char *TAG = "wasd_mqtt";
 static esp_mqtt_client_handle_t client;
 static EventGroupHandle_t connection;
@@ -47,7 +55,7 @@ static char command_data[COMMAND_SIZE + 1];
 static int command_kind;
 static int command_received;
 static int command_total;
-static char vibration_ids[8][49];
+static vibration_command_t vibration_history[8];
 static unsigned int vibration_id_cursor;
 // 한 번에 한 녹음만 전송하므로 패킷 버퍼를 공유할 수 있습니다.
 static uint8_t audio_packet[16 + AUDIO_CHUNK_BYTES];
@@ -109,7 +117,7 @@ void mqtt_publish_button(const button_event_t *event, uint64_t event_id,
     cJSON_AddNumberToObject(object, "threshold_ticks", BUTTON_LONG_TICKS);
     cJSON_AddNumberToObject(object, "tick_hz", CONFIG_FREERTOS_HZ);
     cJSON_AddBoolToObject(object, "accepted", accepted);
-    if (!event->is_long && accepted) {
+    if (accepted) {
         cJSON_AddStringToObject(object, "audio_id", id);
     } else {
         cJSON_AddNullToObject(object, "audio_id");
@@ -166,6 +174,61 @@ static bool safe_name(const char *text, size_t maximum)
     return true;
 }
 
+static void handle_vibration(const cJSON *object)
+{
+    const cJSON *request = cJSON_GetObjectItemCaseSensitive(object, "request_id");
+    const cJSON *duration = cJSON_GetObjectItemCaseSensitive(object, "duration_ms");
+    const cJSON *intensity = cJSON_GetObjectItemCaseSensitive(object, "intensity");
+    if (!cJSON_IsString(request) || !safe_name(request->valuestring, 48)) {
+        ESP_LOGW(TAG, "Rejected vibration command with invalid request_id");
+        return;
+    }
+    const bool valid_parameters = cJSON_IsNumber(duration) && duration->valuedouble == duration->valueint &&
+                                  duration->valueint >= 1 && duration->valueint <= 10000 &&
+                                  cJSON_IsNumber(intensity) && intensity->valuedouble == intensity->valueint &&
+                                  intensity->valueint >= 0 && intensity->valueint <= 100;
+    bool duplicate = false;
+    const char *reason = "invalid_command";
+    if (valid_parameters) {
+        vibration_command_t *command = NULL;
+        for (size_t i = 0; i < sizeof(vibration_history) / sizeof(vibration_history[0]); ++i) {
+            if (strcmp(vibration_history[i].request_id, request->valuestring) == 0) {
+                command = &vibration_history[i];
+                break;
+            }
+        }
+        if (command != NULL) {
+            duplicate = command->duration_ms == duration->valueint && command->intensity == intensity->valueint;
+            reason = duplicate ? (command->applied ? NULL : "driver_error") : "id_conflict";
+        } else {
+            const esp_err_t result = vibration_apply(duration->valueint, intensity->valueint);
+            command = &vibration_history[vibration_id_cursor++ %
+                       (sizeof(vibration_history) / sizeof(vibration_history[0]))];
+            strlcpy(command->request_id, request->valuestring, sizeof(command->request_id));
+            command->duration_ms = duration->valueint;
+            command->intensity = intensity->valueint;
+            command->applied = result == ESP_OK;
+            reason = command->applied ? NULL : "driver_error";
+            ESP_LOGI(TAG, "Vibration %s: %d ms, intensity=%d, %s", command->request_id,
+                     duration->valueint, intensity->valueint, esp_err_to_name(result));
+        }
+    }
+    cJSON *response = new_object();
+    if (response) {
+        cJSON_AddStringToObject(response, "request_id", request->valuestring);
+        cJSON_AddStringToObject(response, "status", reason ? "rejected" : "applied");
+        cJSON_AddBoolToObject(response, "duplicate", duplicate);
+        if (valid_parameters) {
+            cJSON_AddNumberToObject(response, "duration_ms", duration->valueint);
+            cJSON_AddNumberToObject(response, "intensity", intensity->valueint);
+        }
+        if (reason) {
+            cJSON_AddStringToObject(response, "reason", reason);
+        }
+        publish_object("events/vibration", response, false);
+    }
+}
+
 static void handle_command(void)
 {
     cJSON *object = cJSON_Parse(command_data);
@@ -187,36 +250,7 @@ static void handle_command(void)
             }
         }
     } else if (command_kind == 2) {
-        const cJSON *request = cJSON_GetObjectItemCaseSensitive(object, "request_id");
-        const cJSON *duration = cJSON_GetObjectItemCaseSensitive(object, "duration_ms");
-        const cJSON *intensity = cJSON_GetObjectItemCaseSensitive(object, "intensity");
-        if (!cJSON_IsString(request) || !safe_name(request->valuestring, 48) ||
-            !cJSON_IsNumber(duration) || duration->valuedouble != duration->valueint ||
-            duration->valueint < 1 || duration->valueint > 10000 ||
-            !cJSON_IsNumber(intensity) || intensity->valuedouble != intensity->valueint ||
-            intensity->valueint < 0 || intensity->valueint > 100) {
-            ESP_LOGW(TAG, "Rejected invalid vibration command");
-            cJSON_Delete(object);
-            return;
-        }
-        bool duplicate = false;
-        for (unsigned int i = 0; i < 8; ++i) {
-            duplicate |= strcmp(vibration_ids[i], request->valuestring) == 0;
-        }
-        if (!duplicate) {
-            strlcpy(vibration_ids[vibration_id_cursor++ % 8], request->valuestring, sizeof(vibration_ids[0]));
-            ESP_LOGI(TAG, "VIBRATION_DUMMY: request=%s duration_ms=%d intensity=%d",
-                     request->valuestring, duration->valueint, intensity->valueint);
-        }
-        cJSON *response = new_object();
-        if (response) {
-            cJSON_AddStringToObject(response, "request_id", request->valuestring);
-            cJSON_AddStringToObject(response, "status", "dummy");
-            cJSON_AddBoolToObject(response, "duplicate", duplicate);
-            cJSON_AddNumberToObject(response, "duration_ms", duration->valueint);
-            cJSON_AddNumberToObject(response, "intensity", intensity->valueint);
-            publish_object("events/vibration", response, false);
-        }
+        handle_vibration(object);
     }
     cJSON_Delete(object);
 }
@@ -420,19 +454,20 @@ static esp_err_t publish_confirmed(const char *suffix, const void *payload, size
 
 esp_err_t mqtt_send_audio(uint64_t audio_id, const int16_t *pcm, size_t samples)
 {
-    if (!pcm || samples != AUDIO_SAMPLES) {
+    if (!pcm || samples == 0 || samples > AUDIO_MAX_SAMPLES) {
         return ESP_ERR_INVALID_ARG;
     }
     const uint32_t length = samples * sizeof(*pcm);
     const uint32_t chunks = (length + AUDIO_CHUNK_BYTES - 1) / AUDIO_CHUNK_BYTES;
+    const uint32_t duration_ms = (samples * 1000 + AUDIO_RATE_HZ - 1) / AUDIO_RATE_HZ;
     const uint32_t crc = esp_crc32_le(0, (const uint8_t *)pcm, length);
     char meta[384];
     char end[160];
     snprintf(meta, sizeof(meta), "{\"v\":1,\"audio_id\":\"%016" PRIx64
              "\",\"format\":\"pcm_s16le\",\"sample_rate\":%d,\"channels\":1,\"bits\":16,"
-             "\"samples\":%d,\"duration_ms\":3000,\"bytes\":%" PRIu32 ",\"chunk_bytes\":%d,"
+             "\"samples\":%zu,\"duration_ms\":%" PRIu32 ",\"bytes\":%" PRIu32 ",\"chunk_bytes\":%d,"
              "\"chunks\":%" PRIu32 ",\"crc32\":\"%08" PRIx32 "\"}",
-             audio_id, AUDIO_RATE_HZ, AUDIO_SAMPLES, length, AUDIO_CHUNK_BYTES, chunks, crc);
+             audio_id, AUDIO_RATE_HZ, samples, duration_ms, length, AUDIO_CHUNK_BYTES, chunks, crc);
     snprintf(end, sizeof(end), "{\"v\":1,\"audio_id\":\"%016" PRIx64
              "\",\"bytes\":%" PRIu32 ",\"chunks\":%" PRIu32 ",\"crc32\":\"%08" PRIx32 "\"}",
              audio_id, length, chunks, crc);

@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""로컬 MQTT 브로커에서 BOOT 이벤트와 3초 음성을 수신하고 선택적으로 STT합니다."""
+"""로컬 MQTT 브로커에서 BOOT 이벤트와 음성을 수신하고 선택적으로 STT합니다."""
 
 import argparse
 from collections import OrderedDict
 import json
 import logging
+import math
 from pathlib import Path
 import queue
 import threading
 import time
 
 if __package__:
-    from .local_stt import DEFAULT_MODEL, DEFAULT_MODEL_CACHE, save_transcript, transcribe_audio
+    from .openai_stt import DEFAULT_MODEL, DEFAULT_TIMEOUT, TranscriptionError, create_client, save_transcript, transcribe_audio
     from .mqtt_audio import AudioAssembler, ProtocolError, ROOT, parse_json, parse_topic
     from .mqtt_common import broker_arguments, new_client, publish_json
 else:
-    from local_stt import DEFAULT_MODEL, DEFAULT_MODEL_CACHE, save_transcript, transcribe_audio
+    from openai_stt import DEFAULT_MODEL, DEFAULT_TIMEOUT, TranscriptionError, create_client, save_transcript, transcribe_audio
     from mqtt_audio import AudioAssembler, ProtocolError, ROOT, parse_json, parse_topic
     from mqtt_common import broker_arguments, new_client, publish_json
 
@@ -31,11 +32,12 @@ class LocalMqttServer:
         self.stt_requested = OrderedDict()
         self.jobs = queue.Queue(maxsize=4)
         self.stop = threading.Event()
+        self.stt_client = None
         self.client = new_client(args, "wasd-server")
         self.client.on_connect = self.on_connect
         self.client.on_disconnect = self.on_disconnect
         self.client.on_message = self.on_message
-        self.worker = threading.Thread(target=self.stt_worker, name="local-stt", daemon=True)
+        self.worker = threading.Thread(target=self.stt_worker, name="openai-stt", daemon=True)
 
     def on_connect(self, client, userdata, flags, reason_code, properties):
         if reason_code.is_failure:
@@ -68,12 +70,12 @@ class LocalMqttServer:
                 with self.assembler_lock:
                     recording = self.assembler.handle(message.topic, message.payload, retained=message.retain)
                 if recording is not None:
-                    # STT의 긴 CPU 작업과 별개로, 검증한 WAV 저장 직후 ACK합니다.
+                    # STT API 호출과 별개로, 검증한 WAV 저장 직후 ACK합니다.
                     self.receipt(device, recording.audio_id, ok=True)
                     if recording.duplicate:
                         LOG.debug("중복 전송 ACK: %s/%s", device, recording.audio_id)
                     else:
-                        LOG.info("WAV 저장: %s (3초, CRC 정상)", recording.path)
+                        LOG.info("WAV 저장: %s (%dms, CRC 정상)", recording.path, recording.duration_ms)
                     key = (recording.device, recording.audio_id)
                     if self.args.stt and key not in self.stt_requested and not recording.path.with_suffix(".txt").exists():
                         try:
@@ -100,7 +102,7 @@ class LocalMqttServer:
                          data["kind"], data.get("duration_ticks"), data.get("accepted"),
                          data.get("audio_id"), data.get("reason"))
             elif suffix == "events/vibration":
-                LOG.info("VIBRATION_DUMMY [%s] %s", device, json.dumps(data, ensure_ascii=False))
+                LOG.info("VIBRATION [%s] %s", device, json.dumps(data, ensure_ascii=False))
             else:
                 LOG.info("%s [%s] %s", suffix, device, json.dumps(data, ensure_ascii=False))
         except ProtocolError as error:
@@ -116,25 +118,17 @@ class LocalMqttServer:
                      {"v": 1, "audio_id": recording.audio_id, "reason": str(error)[:300]})
 
     def stt_worker(self):
-        recognizer = None
         while not self.stop.is_set():
             try:
                 recording = self.jobs.get(timeout=0.5)
             except queue.Empty:
                 continue
             try:
-                if recognizer is None:
-                    from faster_whisper import WhisperModel
-                    LOG.info("로컬 STT 모델 로딩: %s / cpu / int8", self.args.model)
-                    self.args.model_cache.mkdir(parents=True, exist_ok=True)
-                    recognizer = WhisperModel(self.args.model, device="cpu", compute_type="int8",
-                                              download_root=str(self.args.model_cache),
-                                              local_files_only=self.args.offline)
+                LOG.info("OpenAI STT 요청 [%s/%s]: %s", recording.device,
+                         recording.audio_id, self.args.model)
                 result = transcribe_audio(
-                    recording.path, model=self.args.model, device="cpu", compute_type="int8",
-                    language=self.args.language, model_cache=self.args.model_cache,
-                    offline=self.args.offline, recognizer=recognizer,
-                    notify=lambda line: LOG.info("%s", line),
+                    recording.path, client=self.stt_client, model=self.args.model,
+                    language=self.args.language, prompt=self.args.prompt,
                 )
                 text_path = recording.path.with_suffix(".txt")
                 save_transcript(text_path, result)
@@ -152,11 +146,14 @@ class LocalMqttServer:
 
     def run(self):
         if self.args.stt:
+            # 키 누락이나 SDK 미설치는 음성 수신 전에 안내합니다. API 요청은 아직 하지 않습니다.
+            self.stt_client = create_client(timeout=self.args.api_timeout)
             self.worker.start()
-        self.client.connect_async(self.args.host, self.args.port, keepalive=20)
-        self.client.loop_start()
-        LOG.info("로컬 수신 서버 시작; Ctrl+C로 종료합니다. STT=%s", self.args.stt)
         try:
+            self.client.connect_async(self.args.host, self.args.port, keepalive=20)
+            self.client.loop_start()
+            LOG.info("로컬 수신 서버 시작; Ctrl+C로 종료합니다. STT=%s model=%s",
+                     self.args.stt, self.args.model if self.args.stt else "없음")
             while not self.stop.wait(1):
                 with self.assembler_lock:
                     expired = self.assembler.expire()
@@ -167,6 +164,11 @@ class LocalMqttServer:
             LOG.info("서버를 종료합니다.")
         finally:
             self.stop.set()
+            if self.worker.is_alive():
+                LOG.info("진행 중인 STT 요청 종료를 기다립니다.")
+                self.worker.join(timeout=self.args.api_timeout + 1)
+            if self.stt_client is not None:
+                self.stt_client.close()
             self.client.disconnect()
             self.client.loop_stop()
 
@@ -175,19 +177,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     broker_arguments(parser)
     parser.add_argument("--output-dir", type=Path, default=Path("recordings"))
-    parser.add_argument("--stt", action="store_true", help="WAV 저장 후 로컬 faster-whisper를 실행합니다.")
-    parser.add_argument("--model", default=DEFAULT_MODEL)
-    parser.add_argument("--language", default="ko")
-    parser.add_argument("--model-cache", type=Path, default=DEFAULT_MODEL_CACHE)
-    parser.add_argument("--offline", action="store_true")
+    parser.add_argument("--stt", action="store_true", help="저장한 WAV를 OpenAI 전사 API로 보냅니다.")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="gpt-transcribe 모델 또는 해당 스냅샷 ID입니다.")
+    parser.add_argument("--language", default="ko", help="언어 힌트입니다. 자동 감지는 auto입니다.")
+    parser.add_argument("--prompt", help="제품명·전문 용어 등 전사 힌트입니다.")
+    parser.add_argument("--api-timeout", type=float, default=DEFAULT_TIMEOUT, help="API 응답 제한 시간(초)입니다.")
     args = parser.parse_args()
     if not 1 <= args.port <= 65535:
         parser.error("포트 범위는 1..65535입니다.")
-    args.model_cache = args.model_cache.expanduser().resolve()
+    if not math.isfinite(args.api_timeout) or args.api_timeout <= 0:
+        parser.error("--api-timeout은 0보다 큰 유한한 값이어야 합니다.")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         LocalMqttServer(args).run()
-    except (RuntimeError, OSError) as error:
+    except (RuntimeError, OSError, TranscriptionError) as error:
         LOG.error("서버 시작 실패: %s", error)
         return 1
     return 0

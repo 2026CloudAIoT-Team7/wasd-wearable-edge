@@ -1,7 +1,7 @@
 """WASD MQTT v1 PCM 분할 수신·중복 처리·CRC 검증입니다. 네트워크 의존성은 없습니다."""
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 import os
 from pathlib import Path
@@ -15,6 +15,10 @@ import zlib
 ROOT = "wasd/v1"
 CHUNK_HEADER = struct.Struct(">4sQI")
 MAGIC = b"WAD1"
+SAMPLE_RATE = 16000
+PCM_BYTES_PER_SAMPLE = 2
+MAX_SAMPLES = 80000
+CHUNK_BYTES = 4096
 DEVICE_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,32}\Z")
 ID_PATTERN = re.compile(r"[0-9a-f]{16}\Z")
 CRC_PATTERN = re.compile(r"[0-9a-f]{8}\Z")
@@ -56,9 +60,15 @@ def audio_id_of(value):
 
 def validate_meta(value):
     audio_id = audio_id_of(value)
-    expected = {"v": 1, "sample_rate": 16000, "channels": 1, "bits": 16,
-                "samples": 48000, "duration_ms": 3000, "bytes": 96000,
-                "chunk_bytes": 4096, "chunks": 24}
+    samples = value.get("samples")
+    if type(samples) is not int or not 1 <= samples <= MAX_SAMPLES:
+        raise ProtocolError("잘못된 음성 메타데이터: samples", audio_id)
+    length = samples * PCM_BYTES_PER_SAMPLE
+    expected = {"v": 1, "sample_rate": SAMPLE_RATE, "channels": 1,
+                "bits": PCM_BYTES_PER_SAMPLE * 8,
+                "duration_ms": (samples * 1000 + SAMPLE_RATE - 1) // SAMPLE_RATE,
+                "bytes": length, "chunk_bytes": CHUNK_BYTES,
+                "chunks": (length + CHUNK_BYTES - 1) // CHUNK_BYTES}
     for key, number in expected.items():
         if type(value.get(key)) is not int or value[key] != number:
             raise ProtocolError(f"잘못된 음성 메타데이터: {key}", audio_id)
@@ -72,14 +82,15 @@ class Recording:
     device: str
     audio_id: str
     path: Path
+    duration_ms: int
     duplicate: bool = False
 
 
 @dataclass
 class Pending:
     meta: dict
-    pcm: bytearray = field(default_factory=lambda: bytearray(96000))
-    received: bytearray = field(default_factory=lambda: bytearray(24))
+    pcm: bytearray
+    received: bytearray
     updated: float = field(default_factory=time.monotonic)
 
 
@@ -105,17 +116,20 @@ class AudioAssembler:
     def _verify_existing(path, meta):
         try:
             with wave.open(str(path), "rb") as wav:
-                if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getnframes()) != (1, 2, 16000, 48000):
+                actual = (wav.getnchannels(), wav.getsampwidth(), wav.getframerate(), wav.getnframes())
+                expected = (1, PCM_BYTES_PER_SAMPLE, SAMPLE_RATE, meta["samples"])
+                if actual != expected:
                     raise ValueError("WAV 형식 불일치")
-                pcm = wav.readframes(48000)
-            if len(pcm) != 96000 or f"{zlib.crc32(pcm):08x}" != meta["crc32"]:
+                pcm = wav.readframes(meta["samples"])
+            if len(pcm) != meta["bytes"] or f"{zlib.crc32(pcm):08x}" != meta["crc32"]:
                 raise ValueError("CRC 불일치")
         except (OSError, EOFError, ValueError, wave.Error) as error:
             raise ProtocolError("동일 audio_id의 기존 WAV와 충돌합니다.", meta["audio_id"]) from error
 
     def _complete(self, device, audio_id, meta, duplicate):
         key = (device, audio_id)
-        recording = Recording(device, audio_id, self._path(device, audio_id), duplicate)
+        recording = Recording(device, audio_id, self._path(device, audio_id),
+                              meta["duration_ms"], duplicate)
         self.pending.pop(key, None)
         self.completed[key] = (meta, recording)
         self.completed.move_to_end(key)
@@ -132,7 +146,8 @@ class AudioAssembler:
             with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".audio-", suffix=".part", delete=False) as output:
                 temporary = Path(output.name)
                 with wave.open(output, "wb") as wav:
-                    wav.setparams((1, 2, 16000, 48000, "NONE", "not compressed"))
+                    wav.setparams((1, PCM_BYTES_PER_SAMPLE, SAMPLE_RATE, state.meta["samples"],
+                                   "NONE", "not compressed"))
                     wav.writeframes(state.pcm)
                 output.flush()
                 os.fsync(output.fileno())
@@ -159,7 +174,7 @@ class AudioAssembler:
                 old, recording = self.completed[key]
                 if old != meta:
                     raise ProtocolError("완료된 audio_id의 메타데이터가 다릅니다.", audio_id)
-                return Recording(device, audio_id, recording.path, True)
+                return replace(recording, duplicate=True)
             if key in self.pending:
                 if self.pending[key].meta != meta:
                     raise ProtocolError("audio_id 메타데이터 충돌입니다.", audio_id)
@@ -171,11 +186,11 @@ class AudioAssembler:
                 return self._complete(device, audio_id, meta, True)
             if len(self.pending) >= self.max_pending:
                 raise ProtocolError("동시 수신 한도에 도달했습니다.", audio_id)
-            self.pending[key] = Pending(meta)
+            self.pending[key] = Pending(meta, bytearray(meta["bytes"]), bytearray(meta["chunks"]))
             return None
 
         if suffix == "audio/chunk":
-            if not CHUNK_HEADER.size <= len(payload) <= CHUNK_HEADER.size + 4096:
+            if not CHUNK_HEADER.size <= len(payload) <= CHUNK_HEADER.size + CHUNK_BYTES:
                 raise ProtocolError("잘못된 오디오 패킷 크기입니다.")
             magic, identifier, index = CHUNK_HEADER.unpack_from(payload)
             audio_id = f"{identifier:016x}"
@@ -189,9 +204,9 @@ class AudioAssembler:
                 return None  # 종료 메시지에서 missing_meta를 응답해 전체 재전송을 유도합니다.
             if index >= state.meta["chunks"]:
                 raise ProtocolError("청크 번호가 범위를 벗어났습니다.", audio_id)
-            offset = index * 4096
+            offset = index * CHUNK_BYTES
             data = payload[CHUNK_HEADER.size:]
-            expected = min(4096, 96000 - offset)
+            expected = min(CHUNK_BYTES, state.meta["bytes"] - offset)
             if len(data) != expected:
                 raise ProtocolError("청크 길이가 다릅니다.", audio_id)
             if state.received[index] and state.pcm[offset:offset + expected] != data:
@@ -210,7 +225,7 @@ class AudioAssembler:
                 meta, recording = self.completed[key]
                 if any(end.get(field) != meta[field] for field in ("bytes", "chunks", "crc32")):
                     raise ProtocolError("종료 메타데이터가 다릅니다.", audio_id)
-                return Recording(device, audio_id, recording.path, True)
+                return replace(recording, duplicate=True)
             state = self.pending.get(key)
             if state is None:
                 raise ProtocolError("missing_meta", audio_id)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""장치에 MQTT 진동 더미 명령을 보내고 응답을 확인합니다."""
+"""장치에 MQTT 진동 명령을 보내고 모터 적용 결과를 확인합니다."""
 
 import argparse
 import json
@@ -68,12 +68,12 @@ def main():
         command = {"v": 1, "request_id": request_id,
                    "duration_ms": args.duration_ms, "intensity": args.intensity}
         publish_json(client, base + "/commands/vibration", command)
-        print("진동 더미 명령 전송:", json.dumps(command, ensure_ascii=False))
+        print("진동 명령 전송:", json.dumps(command, ensure_ascii=False))
         if not done.wait(args.timeout):
             print("장치 응답 시간 초과입니다. 장치 ID와 MQTT 연결 상태를 확인해 주세요.")
             return 1
-        print("VIBRATION_DUMMY 응답:", json.dumps(response[0], ensure_ascii=False))
-        return 0
+        print("진동 응답:", json.dumps(response[0], ensure_ascii=False))
+        return 0 if response[0].get("status") == "applied" else 1
     except (OSError, KeyboardInterrupt) as error:
         print(f"종료: {error}")
         return 1

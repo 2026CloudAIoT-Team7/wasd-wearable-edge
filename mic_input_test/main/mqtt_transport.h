@@ -7,8 +7,8 @@
 #include "boot_button.h"
 
 #define AUDIO_RATE_HZ       16000
-#define AUDIO_SECONDS       3
-#define AUDIO_SAMPLES       (AUDIO_RATE_HZ * AUDIO_SECONDS)
+#define AUDIO_MAX_SECONDS   5
+#define AUDIO_MAX_SAMPLES   (AUDIO_RATE_HZ * AUDIO_MAX_SECONDS)
 #define AUDIO_CHUNK_BYTES   4096
 
 esp_err_t mqtt_transport_init(void);

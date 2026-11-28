@@ -8,6 +8,7 @@
 #define BUTTON_LONG_TICKS 60
 
 typedef struct {
+    bool pressed;
     TickType_t duration_ticks;
     bool is_long;
 } button_event_t;

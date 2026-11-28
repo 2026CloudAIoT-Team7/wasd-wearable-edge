@@ -2,10 +2,7 @@
 
 #include "sdkconfig.h"
 #include "driver/gpio.h"
-#include "esp_log.h"
 #include "freertos/task.h"
-
-static const char *TAG = "boot_button";
 
 static void button_task(void *argument)
 {
@@ -30,6 +27,8 @@ static void button_task(void *argument)
             if (stable == 0 && armed) {
                 pressed_at = changed_at;
                 pressed = true;
+                const button_event_t event = {.pressed = true};
+                xQueueSend(events, &event, portMAX_DELAY);
             } else if (stable == 1) {
                 if (pressed) {
                     const TickType_t elapsed = changed_at - pressed_at;
@@ -37,9 +36,7 @@ static void button_task(void *argument)
                         .duration_ticks = elapsed,
                         .is_long = elapsed >= BUTTON_LONG_TICKS,
                     };
-                    if (xQueueSend(events, &event, 0) != pdTRUE) {
-                        ESP_LOGW(TAG, "Button event queue full");
-                    }
+                    xQueueSend(events, &event, portMAX_DELAY);
                 }
                 pressed = false;
                 armed = true;

@@ -51,6 +51,9 @@ install_manifest.txt
 CTestTestfile.cmake
 
 # Python environment files
+.env
+.env.*
+!.env.example
 *.pyc
 *.pyo
 *.pyd
