@@ -11,14 +11,15 @@ android {
         applicationId = "com.wasd.detection"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 13
+        versionName = "1.12"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    packaging.resources.merges += setOf("META-INF/LICENSE.md")
 }
 
 // Check out the Python repository next to wasd.EM_Device, or pass -PobjectDetectedInfoDir=...
@@ -32,7 +33,8 @@ chaquopy {
     }
     sourceSets.getByName("main") {
         srcDir(upstream)
-        include("object_detected_info/**/*.py", "examples/example_window.py")
+        include("object_detected_info/**/*.py", "examples/example_window.py", "android_risk.py",
+            "Risk_level_algorithm/**/*.py", "Risk_level_algorithm/README.md")
     }
 }
 
@@ -45,4 +47,8 @@ tasks.matching { it.name.startsWith("merge") && it.name.endsWith("PythonSources"
 dependencies {
     implementation(project(":camudp"))
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
+    implementation("org.bouncycastle:bctls-jdk18on:1.87")
+    testImplementation(libs.junit)
+    testImplementation("org.json:json:20160810")
 }
