@@ -13,7 +13,8 @@ internal class NavigationController(
     private val location: () -> NavigationFix?,
     private val onUpdate: (NavigationUi, String?) -> Unit,
 ) : AutoCloseable {
-    private class Trip(val api: NavigationApi, val destination: DestinationCandidate, var requestId: String) {
+    private class Trip(val api: NavigationApi, val destination: DestinationCandidate, var requestId: String,
+                       val stompConfig: NavigationStompConfig?) {
         var origin: Coordinates? = null
         var summary: RouteSummary? = null
         var lastFixNanos: Long? = null
@@ -23,6 +24,13 @@ internal class NavigationController(
         var announceStart = true
         var instructionKey: String? = null
         var lastAnnouncement: Long? = null
+        var stomp: NavigationStompClient? = null
+
+        fun closeStomp() {
+            stomp?.close()
+            stomp = null
+            if (stompConfig != null) lastFixNanos = null
+        }
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -33,8 +41,10 @@ internal class NavigationController(
     private var inFlight = false
     private var closed = false
 
-    fun select(baseUrl: String, recordingId: String, destination: DestinationCandidate) {
-        trip = Trip(NavigationApi(baseUrl), destination, "route-$recordingId")
+    fun select(baseUrl: String, recordingId: String, destination: DestinationCandidate,
+               stompConfig: NavigationStompConfig?) {
+        trip?.closeStomp()
+        trip = Trip(NavigationApi(baseUrl), destination, "route-$recordingId", stompConfig)
         publish(NavigationUi("${destination.name}까지 경로를 준비하고 있습니다.", canStop = true))
         schedule(0)
     }
@@ -48,6 +58,7 @@ internal class NavigationController(
     fun pause() {
         visible = false
         main.removeCallbacks(tick)
+        trip?.closeStomp()
     }
 
     fun retry() {
@@ -59,7 +70,8 @@ internal class NavigationController(
     }
 
     fun stop() {
-        if (trip == null) return
+        val active = trip ?: return
+        active.closeStomp()
         trip = null
         main.removeCallbacks(tick)
         publish(NavigationUi("경로 안내를 종료했습니다."), "경로 안내를 종료했습니다.")
@@ -121,12 +133,16 @@ internal class NavigationController(
     }
 
     private fun advance(active: Trip, fix: NavigationFix) {
+        val stomp = active.stomp ?: active.stompConfig?.let { NavigationStompClient(it).also { client -> active.stomp = client } }
         active.lastFixNanos = fix.elapsedNanos
-        request(active, { active.api.updateLocation(fix) }) { result ->
-            result.fold(onSuccess = { guide(active, it) }, onFailure = { failure ->
-                val text = failure.message ?: "경로 진행 상태를 받지 못했습니다."
-                publish(NavigationUi("${active.destination.name} · $text", canStop = true))
-            })
+        request(active, { stomp?.updateLocation(fix) ?: active.api.updateLocation(fix) }) { result ->
+            if (stomp == null || active.stomp === stomp) {
+                result.fold(onSuccess = { guide(active, it) }, onFailure = { failure ->
+                    if (stomp != null) active.lastFixNanos = null
+                    val text = failure.message ?: "경로 진행 상태를 받지 못했습니다."
+                    publish(NavigationUi("${active.destination.name} · $text", canStop = true))
+                })
+            }
             schedule()
         }
     }
@@ -134,11 +150,24 @@ internal class NavigationController(
     private fun guide(active: Trip, guidance: Guidance) {
         when (guidance.status) {
             "ARRIVED" -> {
+                active.closeStomp()
                 trip = null
                 val text = "${active.destination.name}에 도착했습니다."
                 publish(NavigationUi(text), text)
             }
             "OFFROUTE" -> {
+                if (active.stompConfig != null) {
+                    val text = "경로를 이탈하여 재탐색합니다."
+                    val now = SystemClock.elapsedRealtime()
+                    val speak = active.instructionKey != "OFFROUTE" ||
+                        active.lastAnnouncement?.let { now - it >= GUIDANCE_INTERVAL_MS } != false
+                    if (speak) {
+                        active.instructionKey = "OFFROUTE"
+                        active.lastAnnouncement = now
+                    }
+                    publish(NavigationUi(text, canStop = true), text.takeIf { speak })
+                    return
+                }
                 active.summary = null
                 active.origin = null
                 active.requestId = "route-${UUID.randomUUID()}"

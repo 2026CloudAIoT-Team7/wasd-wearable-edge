@@ -1,0 +1,93 @@
+menu "WASD phone link"
+
+config WASD_AUDIO_KEY
+    string "Phone pairing key (64 hexadecimal characters)"
+    default ""
+    help
+        Use the C6 connection key shown by the Android app. The device uses
+        the camera receiver IPv4 address for its TLS MQTT connection. Both
+        recordings and vibration use that connection. An empty key permits
+        camera streaming on its own.
+
+config WASD_BOOT_GPIO
+    int
+    default 0
+
+config WASD_MIC_BCLK_GPIO
+    int
+    default 3
+
+config WASD_MIC_WS_GPIO
+    int
+    default 41
+
+config WASD_MIC_DATA_GPIO
+    int
+    default 47
+
+config WASD_VIBRATION_GPIO
+    int
+    default 1
+
+endmenu
+
+menu "WASD MQTT vibration"
+
+config WASD_VIBRATION_MQTT
+    bool "Enable MQTT recordings and vibration"
+    default y
+    depends on MBEDTLS_HAVE_TIME
+    select MBEDTLS_HAVE_TIME_DATE
+    select MBEDTLS_CERTIFICATE_BUNDLE
+    select MQTT_PROTOCOL_311
+    select MQTT_TRANSPORT_SSL
+    select MQTT_USE_CUSTOM_CONFIG if SPIRAM
+    select MQTT_OUTBOX_DATA_ON_EXTERNAL_MEMORY if SPIRAM
+
+if WASD_VIBRATION_MQTT
+
+config WASD_VIBRATION_PHONE_BROKER
+    bool "Use the Android app's embedded TLS broker"
+    default y
+    depends on ESP_TLS_USING_MBEDTLS && MBEDTLS_SSL_PROTO_TLS1_2 && MBEDTLS_ECDH_C
+    select ESP_TLS_PSK_VERIFICATION
+    select MBEDTLS_CHACHA20_C
+    select MBEDTLS_POLY1305_C
+    select MBEDTLS_CHACHAPOLY_C
+
+config WASD_VIBRATION_DEVICE_ID
+    string "Device ID configured in the Android app"
+    default "glasses-01"
+
+if !WASD_VIBRATION_PHONE_BROKER
+
+config WASD_VIBRATION_MQTT_HOST
+    string "External broker DNS name"
+    default ""
+
+config WASD_VIBRATION_MQTT_USERNAME
+    string "Broker username"
+    default ""
+
+config WASD_VIBRATION_MQTT_PASSWORD
+    string "Broker password"
+    default ""
+
+config WASD_VIBRATION_NTP_HOST
+    string "NTP server for certificate validation"
+    default "pool.ntp.org"
+
+endif
+
+config WASD_VIBRATION_WEAK_INTENSITY
+    int "PWM duty for a weak warning (%)"
+    range 1 99
+    default 50
+
+config WASD_VIBRATION_STRONG_INTENSITY
+    int "PWM duty for a strong warning (%)"
+    range 2 100
+    default 100
+
+endif
+endmenu

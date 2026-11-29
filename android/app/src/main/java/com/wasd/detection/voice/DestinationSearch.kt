@@ -17,6 +17,7 @@ internal class VoiceConfig(
     val pairingKey: String,
     val openAiKey: String,
     apiBaseUrl: String,
+    val navigationStomp: NavigationStompConfig? = null,
 ) {
     val apiBaseUrl: String
     val audioKey: ByteArray

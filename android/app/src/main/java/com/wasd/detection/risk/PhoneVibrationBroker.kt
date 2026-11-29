@@ -4,6 +4,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.wasd.detection.voice.MqttAudio
+import com.wasd.detection.voice.Recording
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -26,6 +28,8 @@ internal class PhoneVibrationBroker(
     private val deviceId: String,
     pairingKey: ByteArray,
     private val onStatus: (String) -> Unit,
+    private val saveRecording: (Recording) -> Boolean,
+    private val vibrationEnabled: Boolean,
 ) : VibrationOutput {
     private data class Sample(val level: Int, val time: Long)
 
@@ -65,7 +69,7 @@ internal class PhoneVibrationBroker(
     }
 
     override fun submit(level: Int?) {
-        sample = level?.let { Sample(it, SystemClock.elapsedRealtime()) }
+        if (vibrationEnabled) sample = level?.let { Sample(it, SystemClock.elapsedRealtime()) }
     }
 
     private fun accept(socket: Socket) {
@@ -118,6 +122,15 @@ internal class PhoneVibrationBroker(
     }
 
     private fun receive(peer: PhoneMqttSession, topic: String, payload: ByteArray) {
+        if (topic == peer.recording) {
+            try {
+                MqttAudio.receipt(payload, saveRecording)?.let(peer::audioReceipt)
+            } catch (_: IOException) {
+                closeQuietly(peer)
+                disconnect()
+            }
+            return
+        }
         val data = try {
             JSONObject(payload.toString(Charsets.UTF_8))
         } catch (_: JSONException) {
@@ -140,7 +153,7 @@ internal class PhoneVibrationBroker(
     }
 
     private fun publishLatest() {
-        if (closed || !online) return
+        if (closed || !online || !vibrationEnabled) return
         val peer = session ?: return
         val now = SystemClock.elapsedRealtime()
         val fresh = sample?.takeIf { now - it.time <= 2000 }

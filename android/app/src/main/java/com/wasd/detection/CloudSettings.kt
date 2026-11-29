@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.wasd.detection.voice.NavigationStompConfig
 import com.wasd.detection.voice.VoiceConfig
 import java.security.KeyStore
 import java.security.SecureRandom
@@ -58,11 +59,19 @@ internal class CloudSettings(context: Context) {
     fun read(): VoiceConfig? {
         val uri = prefs.getString("api", null) ?: return null
         val secrets = cipher.decrypt(prefs.getString("iv", "").orEmpty(), prefs.getString("password", "").orEmpty())
-        return VoiceConfig(secrets.getString("pairingKey"), secrets.getString("openAiKey"), uri)
+        val stomp = secrets.optJSONObject("navigationStomp")?.let {
+            NavigationStompConfig(it.getString("address"), it.getString("virtualHost"),
+                it.getString("username"), it.getString("password"))
+        }
+        return VoiceConfig(secrets.getString("pairingKey"), secrets.getString("openAiKey"), uri, stomp)
     }
 
     fun save(config: VoiceConfig) {
         val secrets = JSONObject().put("pairingKey", config.pairingKey).put("openAiKey", config.openAiKey)
+        config.navigationStomp?.let {
+            secrets.put("navigationStomp", JSONObject().put("address", it.address).put("virtualHost", it.virtualHost)
+                .put("username", it.username).put("password", it.password))
+        }
         val encrypted = cipher.encrypt(secrets)
         check(prefs.edit().putString("api", config.apiBaseUrl)
             .putString("iv", encrypted.iv).putString("password", encrypted.encrypted).commit()) {
@@ -97,6 +106,16 @@ internal fun Activity.showCloudSettings(current: VoiceConfig?, onSave: (VoiceCon
     val openAi = fields.settingsField(R.string.openai_key_label, current?.openAiKey.orEmpty(), "", InputType.TYPE_TEXT_VARIATION_PASSWORD)
     openAi.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
     val api = fields.settingsField(R.string.api_label, current?.apiBaseUrl ?: "https://cloudaiot.ssammwu.info", "", InputType.TYPE_TEXT_VARIATION_URI)
+    val stomp = current?.navigationStomp
+    val broker = fields.settingsField(R.string.navigation_stomp_address, stomp?.address.orEmpty(),
+        "stomps://broker.example.com:61614", InputType.TYPE_TEXT_VARIATION_URI)
+    val vhost = fields.settingsField(R.string.navigation_stomp_vhost, stomp?.virtualHost ?: "/", "/",
+        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+    val brokerUser = fields.settingsField(R.string.navigation_stomp_username, stomp?.username.orEmpty(), "",
+        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+    val brokerPassword = fields.settingsField(R.string.navigation_stomp_password, stomp?.password.orEmpty(), "",
+        InputType.TYPE_TEXT_VARIATION_PASSWORD)
+    brokerPassword.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
     val error = TextView(this).apply { setTextColor(0xFFFFB4AB.toInt()); accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
     fields.addView(error)
     fields.isFocusableInTouchMode = true
@@ -106,8 +125,13 @@ internal fun Activity.showCloudSettings(current: VoiceConfig?, onSave: (VoiceCon
     dialog.setOnShowListener {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             try {
+                val address = broker.text.toString().trim()
+                val navBroker = address.takeIf(String::isNotEmpty)?.let {
+                    NavigationStompConfig(it, vhost.text.toString().trim(), brokerUser.text.toString().trim(),
+                        brokerPassword.text.toString())
+                }
                 val config = VoiceConfig(pairing.text.toString().trim(), openAi.text.toString().trim(),
-                    api.text.toString().trim())
+                    api.text.toString().trim(), navBroker)
                 onSave(config)
                 dialog.dismiss()
             } catch (e: IllegalArgumentException) {

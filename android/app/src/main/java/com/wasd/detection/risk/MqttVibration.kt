@@ -3,6 +3,8 @@ package com.wasd.detection.risk
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.wasd.detection.voice.MqttAudio
+import com.wasd.detection.voice.Recording
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
 import org.eclipse.paho.client.mqttv3.MqttAsyncClient
 import org.eclipse.paho.client.mqttv3.MqttCallback
@@ -25,6 +27,7 @@ import javax.net.ssl.SSLSocketFactory
 internal class MqttVibration(
     private val config: VibrationConfig,
     private val onStatus: (String) -> Unit,
+    private val saveRecording: ((Recording) -> Boolean)?,
 ) : VibrationOutput {
     private data class Sample(val level: Int, val time: Long)
 
@@ -32,6 +35,8 @@ internal class MqttVibration(
     private val commandTopic = "$root/commands/vibration"
     private val replyTopic = "$root/events/vibration"
     private val statusTopic = "$root/status"
+    private val recordingTopic = "$root/audio/recording"
+    private val recordingAckTopic = "$root/audio/ack"
     private val delivery = VibrationDelivery()
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadScheduledExecutor()
@@ -107,7 +112,11 @@ internal class MqttVibration(
                     }
                 }
                 override fun messageArrived(topic: String, message: MqttMessage) {
-                    onWorker { if (mqtt === client) receive(topic, message) }
+                    onWorker {
+                        if (mqtt !== client) return@onWorker
+                        if (topic == recordingTopic) receiveRecording(client, message)
+                        else receive(topic, message)
+                    }
                 }
                 override fun deliveryComplete(token: IMqttDeliveryToken?) = Unit
             })
@@ -129,10 +138,28 @@ internal class MqttVibration(
                 show("진동 MQTT 구독 권한을 확인해 주세요")
                 return
             }
+            if (saveRecording != null) {
+                try {
+                    client.subscribe(recordingTopic, 1).waitForCompletion(3000)
+                } catch (_: MqttException) {
+                    // Some external brokers grant access to vibration topics only.
+                }
+            }
             show("진동 MQTT 연결됨 · C6 상태 대기")
         } catch (_: MqttException) {
             disconnect()
             show("진동 MQTT 연결 실패 · 주소와 계정을 확인해 주세요")
+        }
+    }
+
+    private fun receiveRecording(client: MqttAsyncClient, message: MqttMessage) {
+        val save = saveRecording ?: return
+        if (message.isRetained || message.qos != 1) return
+        val receipt = MqttAudio.receipt(message.payload, save) ?: return
+        try {
+            client.publish(recordingAckTopic, receipt, 1, false)
+        } catch (_: MqttException) {
+            // The sender can retry the same recording ID after reconnecting.
         }
     }
 

@@ -4,7 +4,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.os.Handler
 import android.os.Looper
-import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -24,8 +23,6 @@ internal class VoiceController(
     private val transcriber = OpenAiTranscriber(config.openAiKey)
     private val scope = "phone/" + MessageDigest.getInstance("SHA-256").digest(config.audioKey)
         .joinToString("") { "%02x".format(it) }
-    private val receiver = DirectAudioReceiver(config.audioKey, ::receive)
-    private val socketWorker = Executors.newSingleThreadExecutor()
     private var poll: ScheduledFuture<*>? = null
     @Volatile private var closed = false
 
@@ -37,19 +34,6 @@ internal class VoiceController(
             }
         }
         poll = worker.scheduleWithFixedDelay(::processJobs, 0, 3, TimeUnit.SECONDS)
-        socketWorker.execute {
-            try {
-                receiver.listen()
-                post(onConnection, "녹음 수신 준비 · TCP ${DirectAudioReceiver.PORT}")
-                while (!closed) receiver.accept()
-            } catch (_: IOException) {
-                post(onConnection, "녹음 수신 포트를 열 수 없습니다. 앱을 다시 열어 주세요.")
-            } catch (_: SecurityException) {
-                post(onConnection, "녹음 수신을 위해 로컬 네트워크 권한을 허용해 주세요.")
-            } finally {
-                receiver.close()
-            }
-        }
     }
 
     fun retry() {
@@ -63,8 +47,6 @@ internal class VoiceController(
     override fun close() {
         closed = true
         poll?.cancel(false)
-        receiver.close()
-        socketWorker.shutdown()
     }
 
     private fun post(callback: (String) -> Unit, message: String) {
@@ -75,12 +57,12 @@ internal class VoiceController(
         main.post { if (!closed) onResult(message, announcement) }
     }
 
-    private fun receive(record: Recording): Boolean {
+    fun receive(record: Recording): Boolean {
         if (closed) return false
         try {
             val accepted = inbox.receive(scope, record)
             if (accepted) {
-                post(onConnection, "C6 녹음 수신 · TCP ${DirectAudioReceiver.PORT}")
+                post(onConnection, "녹음 수신 · MQTT")
                 worker.execute(::processJobs)
             }
             return accepted

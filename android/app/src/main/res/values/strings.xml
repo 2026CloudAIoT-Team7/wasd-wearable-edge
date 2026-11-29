@@ -34,6 +34,10 @@
     <string name="tts_settings">TTS 설정</string>
     <string name="tts_unknown">확인 불가</string>
     <string name="vibration_settings">진동 MQTT 설정</string>
+    <string name="navigation_stomp_address">경로 안내 RabbitMQ STOMP 주소 · 비우면 HTTPS 사용</string>
+    <string name="navigation_stomp_vhost">RabbitMQ 가상 호스트</string>
+    <string name="navigation_stomp_username">RabbitMQ 사용자 이름</string>
+    <string name="navigation_stomp_password">RabbitMQ 비밀번호</string>
     <string name="vibration_broker">MQTT 브로커</string>
     <string name="vibration_device">C6 장치 ID</string>
     <string name="vibration_username">앱 MQTT 계정</string>

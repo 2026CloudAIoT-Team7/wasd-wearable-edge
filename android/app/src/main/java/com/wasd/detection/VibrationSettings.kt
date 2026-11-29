@@ -66,7 +66,7 @@ internal fun Activity.showPhoneBrokerSettings(current: String, onSave: (String) 
     val error = TextView(this).apply { setTextColor(0xFFFFB4AB.toInt()) }
     fields.addView(error)
     val dialog = AlertDialog.Builder(this).setTitle("휴대폰 MQTT 브로커")
-        .setMessage("같은 Wi-Fi의 C6가 휴대폰의 TLS 8883 포트에 접속합니다. 양쪽에 같은 장치 ID와 C6 연결 키를 입력해 주세요.")
+        .setMessage("같은 Wi-Fi의 안경이 휴대폰의 TLS 8883 포트로 녹음과 진동을 주고받습니다. 양쪽에 같은 장치 ID와 C6 연결 키를 입력해 주세요.")
         .setView(fields).setNegativeButton("취소", null)
         .setPositiveButton("사용", null).create()
     dialog.setOnShowListener {

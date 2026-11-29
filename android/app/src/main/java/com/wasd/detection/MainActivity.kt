@@ -158,11 +158,12 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.settings).setOnClickListener {
             showCloudSettings(voiceConfig) { next ->
                 voiceSettings.save(next)
-                if (voiceConfig?.apiBaseUrl != next.apiBaseUrl) navigation.stop()
+                if (voiceConfig?.apiBaseUrl != next.apiBaseUrl ||
+                    voiceConfig?.navigationStomp != next.navigationStomp) navigation.stop()
                 voiceConfig = next
                 voiceResult.setText(R.string.voice_hint)
                 connectVoice()
-                if (vibrationSettings.mode() == "phone") connectVibration()
+                connectVibration()
                 if (needsLocalNetwork()) requestLocalNetwork(startCamera = false)
                 else if (!location.permitted() && !askedLocation()) requestLocation()
             }
@@ -185,7 +186,7 @@ class MainActivity : Activity() {
                 .mapNotNull { it.hostAddress }.distinct()
         } catch (_: SocketException) { emptyList() }
         findViewById<TextView>(R.id.address).text = "휴대폰 IPv4  " +
-            ips.joinToString(" / ").ifEmpty { "연결 대기" } + "  ·  영상 UDP 5000 / 음성 TCP 5001"
+            ips.joinToString(" / ").ifEmpty { "연결 대기" } + "  ·  영상 UDP 5000 / 녹음·진동 MQTT 8883"
         refreshLocation()
         navigation.resume()
         connectVoice()
@@ -198,7 +199,7 @@ class MainActivity : Activity() {
             val openCamera = startStreamAfterPermission
             startStreamAfterPermission = false
             connectVoice()
-            if (vibrationSettings.mode() == "phone") connectVibration()
+            connectVibration()
             if (needsLocalNetwork()) {
                 if (openCamera) status.text = "카메라 수신을 위해 로컬 네트워크 권한을 허용해 주세요."
                 return
@@ -231,14 +232,15 @@ class MainActivity : Activity() {
         val config = voiceConfig
         if (config == null) {
             voiceConnection.text = "연결 설정에서 C6 연결 키와 OpenAI API 키를 등록해 주세요."
-        } else if (needsLocalNetwork()) {
-            voiceConnection.text = "C6 녹음을 받으려면 로컬 네트워크 권한을 허용해 주세요."
         } else {
+            voiceConnection.text = "녹음 수신 대기 · MQTT"
             voice = VoiceController(applicationContext, config, location::coordinates,
                 { voiceConnection.text = it }, { message, announcement ->
                     voiceResult.text = message
                     if (foreground) warningSpeech.announceDestination(announcement)
-                }, { recordingId, destination -> navigation.select(config.apiBaseUrl, recordingId, destination) })
+                }, { recordingId, destination ->
+                    navigation.select(config.apiBaseUrl, recordingId, destination, config.navigationStomp)
+                })
                 .also { it.start() }
         }
         retryButton.isEnabled = voice != null
@@ -289,8 +291,14 @@ class MainActivity : Activity() {
         vibration?.close()
         vibration = null
         val setStatus = { message: String -> vibrationStatus.text = message }
-        vibration = when (vibrationSettings.mode()) {
-            "phone" -> {
+        val mode = vibrationSettings.mode()
+        val saveRecording = voice?.let { it::receive }
+        vibration = when (mode) {
+            "phone", "off" -> {
+                if (mode == "off" && saveRecording == null) {
+                    setStatus("진동 연결이 꺼져 있습니다.")
+                    return
+                }
                 val key = voiceConfig?.audioKey
                 if (key == null) {
                     setStatus("휴대폰 MQTT에는 음성 목적지 연결 설정의 C6 연결 키가 필요합니다.")
@@ -300,9 +308,10 @@ class MainActivity : Activity() {
                     setStatus("휴대폰 MQTT를 사용하려면 로컬 네트워크 권한을 허용해 주세요.")
                     return
                 }
-                PhoneVibrationBroker(vibrationSettings.phoneDevice(), key, setStatus)
+                PhoneVibrationBroker(vibrationSettings.phoneDevice(), key, setStatus,
+                    { recording -> saveRecording?.invoke(recording) ?: false }, mode == "phone")
             }
-            "external" -> vibrationConfig?.let { MqttVibration(it, setStatus) }
+            "external" -> vibrationConfig?.let { MqttVibration(it, setStatus, saveRecording) }
             else -> null
         }
         setStatus(if (vibration == null) "진동을 사용하려면 MQTT를 설정해 주세요." else "진동 MQTT 시작 중")

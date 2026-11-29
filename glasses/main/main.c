@@ -15,8 +15,12 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "nvs_flash.h"
+#include "boot_button.h"
 #include "config.h"
+#include "mic_recorder.h"
 #include "stream_protocol.h"
+#include "vibration.h"
+#include "vibration_mqtt.h"
 
 _Static_assert(sizeof(WIFI_SSID) - 1 <= sizeof(((wifi_config_t *)0)->sta.ssid),
                "Wi-Fi SSID must be at most 32 bytes (WASD Camera Configuration)");
@@ -26,6 +30,70 @@ _Static_assert(sizeof(WIFI_PASSWORD) - 1 <= sizeof(((wifi_config_t *)0)->sta.pas
 #define CONNECTED_BIT BIT0
 static const char *TAG = "camera_udp";
 static EventGroupHandle_t wifi_events;
+#if CONFIG_WASD_VIBRATION_MQTT
+static bool motor_available;
+
+static void handle_record_button(void *arg)
+{
+    QueueHandle_t buttons = arg;
+    bool recording = false;
+    for (;;) {
+        button_event_t event;
+        if (xQueueReceive(buttons, &event, portMAX_DELAY) != pdTRUE) continue;
+
+        if (event.pressed) {
+            esp_err_t result = mic_recorder_press();
+            recording = result == ESP_OK;
+            if (!recording) {
+                ESP_LOGW(TAG, "Recording not started: %s", esp_err_to_name(result));
+                continue;
+            }
+            ESP_LOGI(TAG, "BOOT pressed: recording");
+            if (motor_available) ESP_ERROR_CHECK_WITHOUT_ABORT(vibration_mqtt_local_pulse(250, 100));
+        } else if (recording) {
+            mic_recorder_release();
+            recording = false;
+            ESP_LOGI(TAG, "BOOT released: finishing recording for upload");
+        }
+    }
+}
+
+static esp_err_t start_record_button(void)
+{
+    QueueHandle_t events = xQueueCreate(8, sizeof(button_event_t));
+    if (!events) return ESP_ERR_NO_MEM;
+    TaskHandle_t handler = NULL;
+    if (xTaskCreate(handle_record_button, "record_button", 3072, events, 5, &handler) != pdPASS) {
+        vQueueDelete(events);
+        return ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = boot_button_init(events);
+    if (err != ESP_OK) {
+        vTaskDelete(handler);
+        vQueueDelete(events);
+    }
+    return err;
+}
+#endif
+
+static void start_phone_features(void)
+{
+#if CONFIG_WASD_VIBRATION_MQTT
+    esp_err_t err = vibration_init();
+    motor_available = err == ESP_OK;
+    if (!motor_available) {
+        ESP_LOGE(TAG, "Motor setup failed: %s", esp_err_to_name(err));
+    }
+    err = vibration_mqtt_start(wifi_events, CONNECTED_BIT);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "MQTT setup failed (%s); CAM2 remains active.", esp_err_to_name(err));
+        return;
+    }
+    err = mic_recorder_start();
+    if (err == ESP_OK) err = start_record_button();
+    if (err != ESP_OK) ESP_LOGE(TAG, "Button recording unavailable: %s", esp_err_to_name(err));
+#endif
+}
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -206,6 +274,7 @@ void app_main(void)
         ESP_LOGE(TAG, "socket failed: %d", errno);
         return;
     }
+    start_phone_features();
     uint32_t frame_id = 0, sent_frames = 0, dropped_frames = 0;
     uint64_t sent_bytes = 0;
     int64_t last_log = esp_timer_get_time();
