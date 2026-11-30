@@ -87,7 +87,7 @@ internal class VoiceInbox private constructor(context: Context) : SQLiteOpenHelp
 
     fun recoverTranscriptions(scope: String) {
         writableDatabase.execSQL("""UPDATE utterances SET state='stt_error', pcm=NULL,
-            message='음성 인식이 중단됐습니다. BOOT를 다시 눌러 말씀해 주세요.'
+            message='음성 인식이 중단됐습니다. 버튼을 다시 눌러 말씀해 주세요.'
             WHERE scope=? AND state='stt_running'""", arrayOf(scope))
     }
 

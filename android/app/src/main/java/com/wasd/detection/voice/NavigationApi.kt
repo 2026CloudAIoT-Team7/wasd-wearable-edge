@@ -3,6 +3,7 @@ package com.wasd.detection.voice
 import java.io.IOException
 import java.net.URL
 import java.time.Instant
+import java.util.Locale
 import java.util.UUID
 import javax.net.ssl.HttpsURLConnection
 import kotlin.math.roundToInt
@@ -16,7 +17,9 @@ internal data class NavigationFix(
     val heading: Float?,
 )
 
-internal data class RouteSummary(val distanceMetres: Int, val estimatedSeconds: Int)
+internal data class RouteSummary(val distanceMetres: Int, val estimatedSeconds: Int) {
+    val estimatedMinutes: Long get() = (estimatedSeconds.toLong() + 59) / 60
+}
 
 internal data class Guidance(
     val status: String,
@@ -24,6 +27,7 @@ internal data class Guidance(
     val instruction: String?,
     val instructionMetres: Int?,
     val instructionKey: String?,
+    val stepSpeech: StepSpeech?,
 ) {
     fun sentence(): String = listOfNotNull(
         remainingMetres?.let { "목적지까지 약 ${it}미터 남았습니다." },
@@ -112,13 +116,15 @@ internal class NavigationApi(private val baseUrl: String) {
                 throw NavigationFailure("서버에서 경로 진행 상태를 확인할 수 없습니다.")
             }
             val step = body.optJSONObject("next_instruction")?.takeIf { status == "NAVIGATING" }
-            val type = step?.optString("type").orEmpty()
+            val type = step?.optString("type").orEmpty().trim().uppercase(Locale.ROOT)
             val key = numericTurns[type.toIntOrNull()] ?: type
             val description = (step?.opt("description") as? String)?.trim()?.takeIf { it.isNotEmpty() }
                 ?: directions[key]
-            val stepKey = description?.let { "${step?.opt("point_index") ?: ""}|$key|$it" }
+            val pointIndex = step?.opt("point_index")?.takeUnless { it == JSONObject.NULL }
+            val stepKey = description?.let { "$key|${pointIndex ?: it}" }
+            val speech = turns[key] ?: directions[key]?.let { StepSpeech(it) }
             return Guidance(status, nonNegative(body, "remaining_distance_m"), description,
-                step?.let { nonNegative(it, "distance_m") }, stepKey)
+                step?.let { nonNegative(it, "distance_m") }, stepKey, speech)
         }
 
         private fun nonNegative(body: JSONObject, name: String): Int? = body.optDouble(name)
@@ -131,6 +137,11 @@ internal class NavigationApi(private val baseUrl: String) {
             "STAIRS_AND_RAMP" to "계단과 경사로가 있습니다.", "CROSSWALK" to "횡단보도가 있습니다.",
             "CROSSWALK_LEFT" to "왼쪽에 횡단보도가 있습니다.", "CROSSWALK_RIGHT" to "오른쪽에 횡단보도가 있습니다.",
             "ELEVATOR" to "엘리베이터가 있습니다.",
+        )
+        private val turns = mapOf(
+            "TURN_LEFT" to StepSpeech("앞에서 좌회전합니다.", "지금 좌회전하세요."),
+            "TURN_RIGHT" to StepSpeech("앞에서 우회전합니다.", "지금 우회전하세요."),
+            "U_TURN" to StepSpeech("앞에서 방향을 돌립니다.", "지금 돌아서 반대 방향으로 이동하세요."),
         )
         private val numericTurns = mapOf(
             11 to "STRAIGHT", 12 to "TURN_LEFT", 13 to "TURN_RIGHT", 14 to "U_TURN", 16 to "TURN_LEFT",

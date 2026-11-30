@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#10151D" android:fillViewport="true" android:fitsSystemWindows="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="20dp">
+        <Button android:id="@+id/setup_back" style="@style/FeedbackButton"
+            android:text="@string/glasses_back" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:accessibilityHeading="true"
+            android:text="@string/glasses_link" android:textColor="#F2F8F6"
+            android:textSize="28sp" android:textStyle="bold" />
+        <TextView style="@style/FeedbackBody" android:text="@string/glasses_hotspot_hint" />
+        <TextView android:id="@+id/setup_status" style="@style/FeedbackBody"
+            android:layout_marginTop="16dp" android:accessibilityLiveRegion="polite"
+            android:textColor="#A7C9EF" android:minHeight="44dp" />
+        <ProgressBar android:id="@+id/setup_progress" style="@android:style/Widget.Material.ProgressBar.Horizontal"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:indeterminate="true" android:visibility="gone" />
+        <LinearLayout android:id="@+id/setup_devices" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical" />
+        <Button android:id="@+id/setup_search" style="@style/FeedbackButton"
+            android:text="@string/glasses_search" />
+        <LinearLayout android:id="@+id/setup_form" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+            <TextView style="@style/FeedbackBody" android:labelFor="@+id/setup_ssid"
+                android:text="@string/glasses_ssid" />
+            <EditText android:id="@id/setup_ssid" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:inputType="textNoSuggestions"
+                android:singleLine="true" android:saveEnabled="false" />
+            <TextView style="@style/FeedbackBody" android:labelFor="@+id/setup_password"
+                android:text="@string/glasses_password" />
+            <EditText android:id="@id/setup_password" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:inputType="textPassword"
+                android:importantForAutofill="no" android:saveEnabled="false" />
+            <CheckBox android:id="@+id/setup_reveal" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:text="@string/glasses_reveal" />
+            <TextView style="@style/FeedbackBody" android:labelFor="@+id/setup_code"
+                android:text="@string/glasses_code" />
+            <EditText android:id="@id/setup_code" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:inputType="textPassword"
+                android:importantForAutofill="no" android:saveEnabled="false" />
+            <TextView style="@style/FeedbackBody" android:text="@string/glasses_code_hint" />
+            <Button android:id="@+id/setup_connect" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="12dp"
+                android:text="@string/glasses_connect" />
+        </LinearLayout>
+        <Button android:id="@+id/setup_done" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/glasses_done" android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

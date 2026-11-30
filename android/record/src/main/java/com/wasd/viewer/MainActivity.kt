@@ -23,7 +23,6 @@ class MainActivity : AppCompatActivity(), StreamController.Listener {
     private lateinit var binding: ActivityMainBinding
     private lateinit var controller: StreamController
     private var active = false
-    private var wantsRecording = false
     private var stopped = false
     private var savedUri: Uri? = null
 
@@ -53,9 +52,8 @@ class MainActivity : AppCompatActivity(), StreamController.Listener {
             } else startReceiving()
         }
         binding.recordButton.setOnClickListener {
-            wantsRecording = !wantsRecording
-            binding.recordButton.text = if (wantsRecording) "녹화 중지" else "녹화 시작"
-            controller.setRecording(wantsRecording)
+            controller.setRecording(!controller.recordingRequested)
+            updateRecordButton()
         }
         binding.openVideo.setOnClickListener {
             savedUri?.let { uri ->
@@ -114,14 +112,18 @@ class MainActivity : AppCompatActivity(), StreamController.Listener {
     override fun onState(active: Boolean, recording: Boolean) {
         if (isDestroyed) return
         this.active = active
-        wantsRecording = recording
         binding.receiveButton.isEnabled = true
         binding.receiveButton.text = if (active) "수신 중지" else "수신 시작"
-        binding.recordButton.isEnabled = active && !stopped
-        binding.recordButton.text = if (recording) "녹화 중지" else "녹화 시작"
-        binding.recordingIndicator.visibility = if (recording) View.VISIBLE else View.INVISIBLE
+        updateRecordButton()
         if (active && !stopped) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun updateRecordButton() {
+        val requested = controller.recordingRequested
+        binding.recordButton.isEnabled = active && !stopped && !controller.savingRecording
+        binding.recordButton.text = if (requested) "녹화 중지" else "녹화 시작"
+        binding.recordingIndicator.visibility = if (requested) View.VISIBLE else View.INVISIBLE
     }
 
     override fun onStatus(message: String) {

@@ -25,6 +25,7 @@ internal class AndroidWarningSpeech(
     private var utteranceId: String? = null
     private var speakingDestination = false
     private var pendingDestination: String? = null
+    private var queuedDestination: String? = null
     private var nextId = 0L
     private var statusReported = false
     private var reportedProblem: String? = null
@@ -111,7 +112,12 @@ internal class AndroidWarningSpeech(
         return play(text, destination = false)
     }
 
-    fun announceDestination(text: String?) {
+    fun announceDestination(text: String?, afterCurrent: Boolean = false) {
+        if (text != null && afterCurrent && pendingDestination != null) {
+            queuedDestination = text
+            return
+        }
+        queuedDestination = null
         pendingDestination = text
         if (speakingDestination) stopActiveUtterance()
         playDestinationWhenIdle()
@@ -119,7 +125,10 @@ internal class AndroidWarningSpeech(
 
     private fun playDestinationWhenIdle() {
         val text = pendingDestination ?: return
-        if (ready && utteranceId == null && !play(text, destination = true)) pendingDestination = null
+        if (ready && utteranceId == null && !play(text, destination = true)) {
+            pendingDestination = null
+            queuedDestination = null
+        }
     }
 
     private fun play(text: String, destination: Boolean): Boolean {
@@ -148,7 +157,10 @@ internal class AndroidWarningSpeech(
     private fun complete(id: String?, problem: String? = null) {
         main.post {
             if (id != null && id == utteranceId && !closed) {
-                if (speakingDestination) pendingDestination = null
+                if (speakingDestination) {
+                    pendingDestination = queuedDestination
+                    queuedDestination = null
+                }
                 utteranceId = null
                 speakingDestination = false
                 report(problem)
@@ -172,6 +184,7 @@ internal class AndroidWarningSpeech(
 
     fun stop() {
         pendingDestination = null
+        queuedDestination = null
         stopActiveUtterance()
     }
 

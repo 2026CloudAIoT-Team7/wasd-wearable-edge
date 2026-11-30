@@ -10,6 +10,14 @@
         <TextView android:id="@+id/address" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:layout_marginTop="8dp"
             android:textColor="#A7C9EF" android:textSize="14sp" android:textIsSelectable="true" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/glasses_link_status" style="@style/FeedbackBody"
+                android:layout_width="0dp" android:layout_weight="1"
+                android:text="@string/glasses_not_configured" android:accessibilityLiveRegion="polite" />
+            <Button android:id="@+id/glasses_link" style="@style/FeedbackButton"
+                android:text="@string/glasses_link" />
+        </LinearLayout>
         <TextView android:id="@+id/analysis_fps" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:layout_marginTop="4dp"
             android:textColor="#A7C9EF" android:textSize="14sp" android:visibility="gone" />
@@ -20,6 +28,13 @@
             <Button android:id="@+id/video" style="@style/AnalysisButton" android:text="@string/video_test" />
             <Button android:id="@+id/stream" style="@style/AnalysisButton" android:text="@string/udp_start" />
         </LinearLayout>
+        <Button android:id="@+id/record" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/record_start"
+            android:visibility="gone" />
+        <TextView android:id="@+id/recording_status" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginBottom="8dp"
+            android:textColor="#A7C9EF" android:textSize="14sp" android:visibility="gone"
+            android:accessibilityLiveRegion="polite" />
         <com.wasd.detection.DetectionPreview android:id="@+id/preview"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:background="#080B10" android:contentDescription="@string/detection_preview" />

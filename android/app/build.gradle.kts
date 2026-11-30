@@ -11,8 +11,8 @@ android {
         applicationId = "com.wasd.detection"
         minSdk = 29
         targetSdk = 37
-        versionCode = 13
-        versionName = "1.12"
+        versionCode = 23
+        versionName = "1.22"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     compileOptions {
@@ -49,6 +49,12 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
     implementation("org.bouncycastle:bctls-jdk18on:1.87")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    // Use Espressif's protobuf messages with this app's BLE transport and UI.
+    implementation("com.github.espressif:esp-idf-provisioning-android:lib-2.4.4") {
+        isTransitive = false
+    }
+    implementation("com.google.protobuf:protobuf-javalite:3.25.5")
     testImplementation(libs.junit)
     testImplementation("org.json:json:20160810")
 }

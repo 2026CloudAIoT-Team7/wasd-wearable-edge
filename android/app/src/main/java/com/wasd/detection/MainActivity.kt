@@ -6,7 +6,6 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
@@ -19,6 +18,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
+import com.wasd.detection.glasses.GlassesSetupActivity
 import com.wasd.detection.risk.AndroidWarningSpeech
 import com.wasd.detection.risk.MqttVibration
 import com.wasd.detection.risk.PhoneVibrationBroker
@@ -29,11 +29,14 @@ import com.wasd.detection.risk.VibrationOutput
 import com.wasd.detection.voice.NavigationController
 import com.wasd.detection.voice.VoiceConfig
 import com.wasd.detection.voice.VoiceController
-import com.wasd.viewer.NativeReceiver
+import com.wasd.viewer.ReceivedFrame
+import com.wasd.viewer.StreamController
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketException
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
@@ -41,6 +44,7 @@ class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val generation = AtomicInteger()
     private var streaming = false
+    private var camera: StreamController? = null
     private var videoPlaying = false
     private var startStreamAfterPermission = false
     private lateinit var status: TextView
@@ -51,6 +55,8 @@ class MainActivity : Activity() {
     private lateinit var photo: Button
     private lateinit var video: Button
     private lateinit var stream: Button
+    private lateinit var record: Button
+    private lateinit var recordingStatus: TextView
     private lateinit var riskResult: TextView
     private lateinit var warningSpeech: AndroidWarningSpeech
     private var samsungTts = false
@@ -84,6 +90,8 @@ class MainActivity : Activity() {
         photo = findViewById(R.id.photo)
         video = findViewById(R.id.video)
         stream = findViewById(R.id.stream)
+        record = findViewById(R.id.record)
+        recordingStatus = findViewById(R.id.recording_status)
         riskResult = findViewById(R.id.risk_result)
         warningVibration = PhoneWarningVibration(this)
         val speechStatus = findViewById<TextView>(R.id.risk_speech_status)
@@ -130,7 +138,9 @@ class MainActivity : Activity() {
             routeRetry.visibility = if (state.canRetry) View.VISIBLE else View.GONE
             if (state.canStop) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            if (foreground && announcement != null) warningSpeech.announceDestination(announcement)
+            if (foreground && announcement != null) {
+                warningSpeech.announceDestination(announcement.text, announcement.afterCurrent)
+            }
         }
         routeStop.setOnClickListener { navigation.stop() }
         routeRetry.setOnClickListener { navigation.retry() }
@@ -154,6 +164,16 @@ class MainActivity : Activity() {
             if (streaming) stopStream()
             else if (needsLocalNetwork()) requestLocalNetwork(startCamera = true)
             else startStream()
+        }
+        record.setOnClickListener {
+            val controller = camera ?: return@setOnClickListener
+            controller.setRecording(!controller.recordingRequested)
+            updateRecordButton()
+        }
+        val glassesLinkStatus = findViewById<TextView>(R.id.glasses_link_status)
+        savedInstanceState?.getCharSequence("glasses_link_status")?.let { glassesLinkStatus.text = it }
+        findViewById<Button>(R.id.glasses_link).setOnClickListener {
+            startActivityForResult(Intent(this, GlassesSetupActivity::class.java), GLASSES_SETUP)
         }
         findViewById<Button>(R.id.settings).setOnClickListener {
             showCloudSettings(voiceConfig) { next ->
@@ -188,8 +208,8 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.address).text = "휴대폰 IPv4  " +
             ips.joinToString(" / ").ifEmpty { "연결 대기" } + "  ·  영상 UDP 5000 / 녹음·진동 MQTT 8883"
         refreshLocation()
-        navigation.resume()
         connectVoice()
+        navigation.resume()
         connectVibration()
     }
 
@@ -240,7 +260,7 @@ class MainActivity : Activity() {
                     if (foreground) warningSpeech.announceDestination(announcement)
                 }, { recordingId, destination ->
                     navigation.select(config.apiBaseUrl, recordingId, destination, config.navigationStomp)
-                })
+                }, onStopNavigation = navigation::stop)
                 .also { it.start() }
         }
         retryButton.isEnabled = voice != null
@@ -365,8 +385,13 @@ class MainActivity : Activity() {
     @Deprecated("Platform document picker callback")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
-        val uri = data?.data ?: return
         if (result != RESULT_OK) return
+        if (code == GLASSES_SETUP) {
+            val name = data?.getStringExtra(GlassesSetupActivity.EXTRA_NAME) ?: return
+            findViewById<TextView>(R.id.glasses_link_status).text = getString(R.string.glasses_configured, name)
+            return
+        }
+        val uri = data?.data ?: return
         if (code == PHOTO) analyzePhoto(uri)
         if (code == VIDEO) analyzeVideo(uri)
     }
@@ -408,52 +433,81 @@ class MainActivity : Activity() {
     }
 
     private fun startStream() {
+        val frames = ArrayBlockingQueue<Pair<ReceivedFrame, Bitmap>>(1)
+        val controller = StreamController(applicationContext, object : StreamController.Listener {
+            override fun onState(active: Boolean, recording: Boolean) {
+                if (isDestroyed) return
+                if (active) {
+                    updateRecordButton()
+                    return
+                }
+                camera = null
+                if (streaming) {
+                    generation.incrementAndGet()
+                    streaming = false
+                    clearRisk()
+                }
+                controls(busy = false)
+            }
+
+            override fun onStatus(message: String) {
+                if (!isDestroyed && streaming) status.text = message
+            }
+
+            override fun onRecordingStatus(message: String) {
+                if (!isDestroyed) showRecordingStatus(message)
+            }
+
+            override fun onSaved(uri: Uri) {
+                if (!isDestroyed) showRecordingStatus(getString(R.string.record_saved))
+            }
+        }, onFrame = { frame, bitmap ->
+            // Retain only the latest frame for inference, independently of the recorder.
+            frames.poll()
+            frames.offer(frame to bitmap)
+        })
+        camera = controller
         streaming = true
+        showRecordingStatus(null)
         analysisFps.setText(R.string.analysis_fps_pending)
         runAnalysis("UDP 5000 · 카메라 영상 대기 중") { token ->
-            val handle = NativeReceiver.start(5000)
-            try {
-                YoloDetector(this).use { model ->
-                    var pipeline = AnalysisPipeline(this)
-                    var lastSession: Long? = null
-                    var sampleStartedAt = SystemClock.elapsedRealtime()
-                    var lastFrameAt = sampleStartedAt
-                    var analyzedFrames = 0
-                    while (generation.get() == token) {
-                        val frame = NativeReceiver.nextFrame(handle)
-                        val now = SystemClock.elapsedRealtime()
-                        val intervalMs = now - sampleStartedAt
-                        if (intervalMs >= 1_000) {
-                            val fps = analyzedFrames * 1_000.0 / intervalMs
-                            val stale = now - lastFrameAt >= 2000
-                            update(token) {
-                                analysisFps.text = getString(R.string.analysis_fps, fps)
-                                if (stale) clearRisk()
-                            }
-                            sampleStartedAt = now
-                            analyzedFrames = 0
+            YoloDetector(this).use { model ->
+                var pipeline = AnalysisPipeline(this)
+                var lastSession: Long? = null
+                var sampleStartedAt = SystemClock.elapsedRealtime()
+                var lastFrameAt = sampleStartedAt
+                var analyzedFrames = 0
+                while (generation.get() == token) {
+                    val next = frames.poll(50, TimeUnit.MILLISECONDS)
+                    val now = SystemClock.elapsedRealtime()
+                    val intervalMs = now - sampleStartedAt
+                    if (intervalMs >= 1_000) {
+                        val fps = analyzedFrames * 1_000.0 / intervalMs
+                        val stale = now - lastFrameAt >= 2000
+                        update(token) {
+                            analysisFps.text = getString(R.string.analysis_fps, fps)
+                            if (stale) clearRisk()
                         }
-                        if (frame == null) continue
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeByteArray(frame.jpeg, 0, frame.jpeg.size, bounds)
-                        if (bounds.outWidth != 640 || bounds.outHeight != 480) continue
-                        val bitmap = BitmapFactory.decodeByteArray(frame.jpeg, 0, frame.jpeg.size) ?: continue
-                        if (lastSession != null && lastSession != frame.session) {
-                            pipeline = AnalysisPipeline(this)
-                            update(token) { resetWarningFeedback() }
-                        }
-                        lastSession = frame.session
-                        val start = SystemClock.elapsedRealtime()
-                        val result = pipeline.analyzeWithRisk(model.detect(bitmap), frame.captureUs,
-                            bitmap.width, bitmap.height, frame.id)
-                        lastFrameAt = now
-                        analyzedFrames++
-                        present(token, "UDP · 프레임 ${frame.id} · 분석 ${SystemClock.elapsedRealtime() - start} ms",
-                            bitmap, result, sendVibration = true)
+                        sampleStartedAt = now
+                        analyzedFrames = 0
                     }
+                    val (frame, bitmap) = next ?: continue
+                    if (lastSession != null && lastSession != frame.session) {
+                        pipeline = AnalysisPipeline(this)
+                        update(token) { resetWarningFeedback() }
+                    }
+                    lastSession = frame.session
+                    val start = SystemClock.elapsedRealtime()
+                    val result = pipeline.analyzeWithRisk(model.detect(bitmap), frame.captureUs,
+                        bitmap.width, bitmap.height, frame.id)
+                    lastFrameAt = now
+                    analyzedFrames++
+                    present(token, "UDP · 프레임 ${frame.id} · 분석 ${SystemClock.elapsedRealtime() - start} ms",
+                        bitmap, result, sendVibration = true)
                 }
-            } finally { NativeReceiver.stop(handle) }
+            }
         }
+        controller.start()
     }
 
     private fun runAnalysis(message: String, task: (Int) -> Unit) {
@@ -477,9 +531,10 @@ class MainActivity : Activity() {
                 }
             } finally {
                 update(token) {
+                    if (streaming) camera?.stop()
                     streaming = false
                     videoPlaying = false
-                    controls(busy = false)
+                    controls(busy = camera != null)
                 }
             }
         }
@@ -549,15 +604,34 @@ class MainActivity : Activity() {
         video.setText(if (videoPlaying) R.string.video_stop else R.string.video_test)
         stream.isEnabled = !busy || streaming
         stream.text = if (streaming) "수신 중지" else "UDP 수신"
+        updateRecordButton()
         analysisFps.visibility = if (streaming) View.VISIBLE else View.GONE
         preview.keepScreenOn = streaming || videoPlaying
+    }
+
+    private fun updateRecordButton() {
+        val controller = camera
+        record.visibility = if (streaming) View.VISIBLE else View.GONE
+        record.isEnabled = streaming && controller != null && !controller.savingRecording
+        record.setText(if (controller?.recordingRequested == true) R.string.record_stop else R.string.record_start)
+    }
+
+    private fun showRecordingStatus(message: CharSequence?) {
+        recordingStatus.text = message
+        recordingStatus.visibility = if (message == null) View.GONE else View.VISIBLE
     }
 
     private fun stopStream() {
         generation.incrementAndGet()
         streaming = false
+        camera?.let { controller ->
+            if (controller.recordingRequested || controller.savingRecording) {
+                showRecordingStatus(getString(R.string.record_saving))
+            }
+            controller.stop()
+        }
         clearRisk()
-        controls(busy = false)
+        controls(busy = camera != null)
         status.text = "UDP 수신을 중지했습니다."
     }
 
@@ -589,6 +663,7 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("voice_result", voiceResult.text.toString())
+        outState.putCharSequence("glasses_link_status", findViewById<TextView>(R.id.glasses_link_status).text)
     }
 
     override fun onDestroy() {
@@ -604,5 +679,6 @@ class MainActivity : Activity() {
         const val NETWORK = 11
         const val LOCATION = 12
         const val VIDEO = 14
+        const val GLASSES_SETUP = 15
     }
 }

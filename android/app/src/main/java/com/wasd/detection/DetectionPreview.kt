@@ -33,9 +33,14 @@ class DetectionPreview(context: Context, attrs: AttributeSet? = null) : View(con
     private val labelBackground = Paint().apply { color = 0xDF102329.toInt() }
 
     fun show(bitmap: Bitmap?, frameWidth: Int, frameHeight: Int, detections: JSONArray) {
+        val previousWidth = this.frameWidth
+        val previousHeight = this.frameHeight
         this.bitmap = bitmap
         this.frameWidth = frameWidth.coerceAtLeast(1)
         this.frameHeight = frameHeight.coerceAtLeast(1)
+        if (previousWidth.toLong() * this.frameHeight != this.frameWidth.toLong() * previousHeight) {
+            requestLayout()
+        }
         boxes = buildList {
             for (i in 0 until detections.length()) {
                 val obj = detections.optJSONObject(i) ?: continue
@@ -54,7 +59,10 @@ class DetectionPreview(context: Context, attrs: AttributeSet? = null) : View(con
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val height = min(width * 0.75f, density * 280f).roundToInt()
+        val portrait = frameHeight > frameWidth
+        val displayRatio = if (portrait) frameHeight.toFloat() / frameWidth else 0.75f
+        val maxHeight = density * if (portrait) 520f else 280f
+        val height = min(width * displayRatio, maxHeight).roundToInt()
         setMeasuredDimension(width, resolveSize(height, heightMeasureSpec))
     }
 

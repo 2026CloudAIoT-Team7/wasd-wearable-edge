@@ -17,13 +17,14 @@ internal data class DestinationChoices(
             val detail = if (names[compact(place.name)] == 1) place.name else place.label()
             "${index + 1}번, $detail."
         }.joinToString(" ")
-        return "$list BOOT를 누르고 원하는 번호를 말씀해 주세요. 원하는 곳이 없으면 다시 또는 새 목적지를 말씀해 주세요."
+        return "$list 버튼을 누르고 원하는 번호를 말씀해 주세요. 원하는 곳이 없으면 다시 또는 새 목적지를 말씀해 주세요."
     }
 }
 
 internal sealed interface DestinationReply {
     data class Search(val query: String) : DestinationReply
     data class Select(val index: Int) : DestinationReply
+    data object StopNavigation : DestinationReply
     data object RetryInput : DestinationReply
     data object RepeatChoices : DestinationReply
     data object Clarify : DestinationReply
@@ -35,6 +36,7 @@ private fun compact(text: String) = Normalizer.normalize(text, Normalizer.Form.N
 private val retryWords = setOf("다시", "다시요", "아니", "아니요", "없어요", "없습니다", "다시입력", "다시검색",
     "다시검색해주세요", "다시말할게요", "다른곳", "다른곳으로", "원하는곳이없어요", "원하는목적지가없어요", "취소", "취소해주세요")
 private val repeatWords = setOf("다시읽어줘", "다시읽어주세요", "다시들려줘", "다시들려주세요", "후보다시", "후보다시읽어주세요")
+private val stopNavigation = Regex("^(?:경로)?안내(?:를)?종료(?:해주세요|해줘|해|요)?$")
 private val affirmativeWords = setOf("네", "예", "맞아요", "그걸로해주세요", "거기로가주세요")
 private val newQuery = Regex("^(?:(?:아니요?[,!]?\\s+)?(?:다시\\s*검색|새\\s*목적지|다시)|아니요?|없어요)(?:\\s*[:：,]\\s*|\\s+)(.+)$")
 private val choiceEnding = "(?:(?:으로|로)?(?:선택(?:해주세요|해줘)?|해주세요|해줘|할게요|가주세요|갈게요|가자)|으로요|로요|으로|로|이요|요|입니다)?"
@@ -45,6 +47,7 @@ private val numbers = mapOf("일번" to 1, "이번" to 2, "삼번" to 3, "사번
 
 internal fun interpretDestinationReply(transcript: String, choices: DestinationChoices?): DestinationReply {
     val text = compact(transcript)
+    if (stopNavigation.matches(text)) return DestinationReply.StopNavigation
     val places = choices?.takeIf { it.selectedIndex == null }?.places.orEmpty()
     if (text in retryWords) return DestinationReply.RetryInput
     if (text in repeatWords) return if (places.isEmpty()) DestinationReply.Clarify else DestinationReply.RepeatChoices

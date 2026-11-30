@@ -16,6 +16,7 @@ internal class VoiceController(
     private val onConnection: (String) -> Unit,
     private val onResult: (String, String?) -> Unit,
     private val onSelected: (String, DestinationCandidate) -> Unit,
+    private val onStopNavigation: () -> Unit,
 ) : AutoCloseable {
     private val main = Handler(Looper.getMainLooper())
     private val inbox = VoiceInbox.get(context.applicationContext)
@@ -88,9 +89,9 @@ internal class VoiceController(
             var text = ""
             val failure = try {
                 text = transcriber.transcribe(wavFromPcm(recording.pcm))
-                if (text.isBlank()) "인식된 음성이 없습니다. BOOT를 다시 눌러 말씀해 주세요." else null
+                if (text.isBlank()) "인식된 음성이 없습니다. 버튼을 다시 눌러 말씀해 주세요." else null
             } catch (e: TranscriptionFailure) {
-                e.message ?: "음성 인식이 실패했습니다. BOOT를 다시 눌러 말씀해 주세요."
+                e.message ?: "음성 인식이 실패했습니다. 버튼을 다시 눌러 말씀해 주세요."
             }
             val choices = inbox.choices(scope)
             if (failure == null) {
@@ -109,6 +110,11 @@ internal class VoiceController(
         val heard = "인식한 음성 · $text"
         val active = choices?.takeIf { it.selectedIndex == null }
         when (val reply = interpretDestinationReply(text, active)) {
+            DestinationReply.StopNavigation -> {
+                inbox.finishTranscription(scope, id, text, "done", heard, choices)
+                showResult(heard)
+                main.post { if (!closed) onStopNavigation() }
+            }
             is DestinationReply.Search -> {
                 inbox.finishTranscription(scope, id, reply.query, "pending", heard, null)
                 showResult(heard)
@@ -122,14 +128,14 @@ internal class VoiceController(
                 main.post { if (!closed) onSelected(id, place) }
             }
             DestinationReply.RetryInput -> {
-                val prompt = "BOOT를 눌러 목적지를 다시 말씀해 주세요."
+                val prompt = "버튼을 눌러 목적지를 다시 말씀해 주세요."
                 val status = "$heard\n$prompt"
                 inbox.finishTranscription(scope, id, text, "retry_input", status, null)
                 showResult(status, prompt)
             }
             DestinationReply.RepeatChoices, DestinationReply.Clarify -> {
                 val prompt = when {
-                    active == null -> "BOOT를 눌러 목적지 이름을 말씀해 주세요."
+                    active == null -> "버튼을 눌러 목적지 이름을 말씀해 주세요."
                     reply == DestinationReply.RepeatChoices -> active.announcement()
                     else -> "후보를 구분하기 어렵습니다. ${active.announcement()}"
                 }
@@ -155,7 +161,7 @@ internal class VoiceController(
             try {
                 val places = search.find(job.text, position)
                 val choices = if (places.isEmpty()) null else DestinationChoices(job.text, places)
-                val emptyMessage = "검색 결과가 없습니다. BOOT를 눌러 목적지를 다시 말씀해 주세요."
+                val emptyMessage = "검색 결과가 없습니다. 버튼을 눌러 목적지를 다시 말씀해 주세요."
                 val detail = if (choices == null) emptyMessage else "${choices.menu()}\n$selectionHint"
                 val status = "인식한 음성 · ${job.text}\n$detail"
                 inbox.completeSearch(scope, job, status, choices)
@@ -173,7 +179,7 @@ internal class VoiceController(
     }
 
     private companion object {
-        const val selectionHint = "BOOT를 눌러 후보 번호를 말씀해 주세요. 원하는 곳이 없으면 다시 또는 새 목적지를 말씀해 주세요."
+        const val selectionHint = "버튼을 눌러 후보 번호를 말씀해 주세요. 원하는 곳이 없으면 다시 또는 새 목적지를 말씀해 주세요."
         val retryDelays = longArrayOf(3000, 15000)
         // A single worker also serializes in-flight requests across Activity recreation.
         val worker = Executors.newSingleThreadScheduledExecutor()
