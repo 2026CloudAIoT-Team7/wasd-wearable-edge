@@ -46,4 +46,4 @@ WASD 분석의 **음성 목적지 → 연결 설정**에서 S3와 동일한 C6 �
 
 ## 시험 도구
 
-[`camera_udp_test`](camera_udp_test/README.md)는 PC 카메라 수신 시험에 사용합니다.
+PC 영상 수신은 [CAM2 수신 방법](glasses/README.md#pc-영상-시험과-cam2-패킷)을 참고하세요.
