@@ -1,2 +1,0 @@
--r requirements-openai.txt
-paho-mqtt>=2.1,<3

@@ -1,6 +1,0 @@
-# Default board; an explicit idf.py set-target selection takes precedence.
-CONFIG_IDF_TARGET="esp32c6"
-# Print to both UART0 and native USB Serial/JTAG.
-CONFIG_ESP_CONSOLE_UART_DEFAULT=y
-CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
-CONFIG_FREERTOS_HZ=100

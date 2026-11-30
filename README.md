@@ -11,9 +11,8 @@ ESP32-S3 안경 카메라와 Android 휴대폰을 연결해 보행 중 객체를
 | [`android/sensors`](android/sensors/) | WASD 센서. 휴대폰 GPS와 방위 표시, 위치 전송 시험 |
 | [`android/camudp`](android/camudp/) | Android 앱에서 사용하는 CAM2 UDP 프레임 재조립 모듈 |
 | [`glasses`](glasses/README.md) | Freenove ESP32-S3 한 대에서 OV2640 영상 송신, 버튼 녹음, PWM 진동 출력 |
-| [`firmware-phone`](firmware-phone/) | ESP32-C6 버튼·INMP441 마이크·PWM 진동 시험 펌웨어와 PC MQTT 도구 |
 
-통합 안경은 S3의 카메라 영상과 버튼 녹음을 같은 휴대폰으로 보내고, 휴대폰 내장 브로커로 진동 명령을 받습니다. 앱의 **C6 연결 키**, **C6 온라인** 표시는 이 구성에서 S3를 가리킵니다. `firmware-phone`에는 별도 ESP32-C6를 PC MQTT v1에 연결하는 시험 코드가 있습니다. [C6 시험 프로토콜](firmware-phone/PROTOCOL.md)
+통합 안경은 S3의 카메라 영상과 버튼 녹음을 같은 휴대폰으로 보내고, 휴대폰 내장 브로커로 진동 명령을 받습니다. 앱의 **C6 연결 키**, **C6 온라인** 표시는 이 구성에서 S3를 가리킵니다.
 
 ## Android 앱 빌드
 
@@ -47,4 +46,4 @@ WASD 분석의 **음성 목적지 → 연결 설정**에서 S3와 동일한 C6 �
 
 ## 시험 도구
 
-[`camera_udp_test`](camera_udp_test/README.md)는 PC 카메라 수신 시험에 사용합니다. [`firmware-phone/tools`](firmware-phone/tools/)에는 PC MQTT 녹음 수신, 진동 제어, 저장된 녹음 전사 도구가 있습니다. [`tts_test.py`](tts_test.py)는 PC용 TTS 시험 스크립트입니다.
+[`camera_udp_test`](camera_udp_test/README.md)는 PC 카메라 수신 시험에 사용합니다.
