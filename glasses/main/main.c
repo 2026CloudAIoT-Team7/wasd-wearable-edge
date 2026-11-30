@@ -1,35 +1,24 @@
-#include <assert.h>
 #include <errno.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "esp_camera.h"
-#include "esp_event.h"
 #include "esp_log.h"
-#include "esp_netif.h"
 #include "esp_psram.h"
 #include "esp_timer.h"
-#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
-#include "nvs_flash.h"
 #include "boot_button.h"
 #include "config.h"
 #include "mic_recorder.h"
 #include "stream_protocol.h"
 #include "vibration.h"
 #include "vibration_mqtt.h"
+#include "wifi_link.h"
 
-_Static_assert(sizeof(WIFI_SSID) - 1 <= sizeof(((wifi_config_t *)0)->sta.ssid),
-               "Wi-Fi SSID must be at most 32 bytes (WASD Camera Configuration)");
-_Static_assert(sizeof(WIFI_PASSWORD) - 1 <= sizeof(((wifi_config_t *)0)->sta.password),
-               "Wi-Fi password must be at most 64 bytes (WASD Camera Configuration)");
-
-#define CONNECTED_BIT BIT0
 static const char *TAG = "camera_udp";
-static EventGroupHandle_t wifi_events;
 #if CONFIG_WASD_VIBRATION_MQTT
 static bool motor_available;
 
@@ -79,12 +68,7 @@ static esp_err_t start_record_button(void)
 static void start_phone_features(void)
 {
 #if CONFIG_WASD_VIBRATION_MQTT
-    esp_err_t err = vibration_init();
-    motor_available = err == ESP_OK;
-    if (!motor_available) {
-        ESP_LOGE(TAG, "Motor setup failed: %s", esp_err_to_name(err));
-    }
-    err = vibration_mqtt_start(wifi_events, CONNECTED_BIT);
+    esp_err_t err = vibration_mqtt_start(wifi_link_events(), WIFI_LINK_CONNECTED_BIT);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "MQTT setup failed (%s); CAM2 remains active.", esp_err_to_name(err));
         return;
@@ -93,59 +77,6 @@ static void start_phone_features(void)
     if (err == ESP_OK) err = start_record_button();
     if (err != ESP_OK) ESP_LOGE(TAG, "Button recording unavailable: %s", esp_err_to_name(err));
 #endif
-}
-
-static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
-{
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        ESP_ERROR_CHECK(esp_wifi_connect());
-    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        const wifi_event_sta_disconnected_t *event = data;
-        xEventGroupClearBits(wifi_events, CONNECTED_BIT);
-        ESP_LOGW(TAG, "Wi-Fi disconnected (reason %u), reconnecting", event->reason);
-        esp_wifi_connect();
-    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        const ip_event_got_ip_t *event = data;
-        ESP_LOGI(TAG, "Wi-Fi connected, ESP32 IP: " IPSTR, IP2STR(&event->ip_info.ip));
-        xEventGroupSetBits(wifi_events, CONNECTED_BIT);
-    }
-}
-
-static void wifi_init(void)
-{
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(err);
-    wifi_events = xEventGroupCreate();
-    assert(wifi_events);
-    ESP_ERROR_CHECK(esp_netif_init());
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    if (esp_netif_create_default_wifi_sta() == NULL) {
-        ESP_ERROR_CHECK(ESP_ERR_NO_MEM);
-    }
-
-    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&init));
-    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
-                                             wifi_event, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
-                                             wifi_event, NULL));
-    wifi_config_t wifi = {
-        .sta = {
-            .ssid = WIFI_SSID,
-            .password = WIFI_PASSWORD,
-        },
-    };
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
-    ESP_LOGI(TAG, "Waiting for Wi-Fi...");
-    xEventGroupWaitBits(wifi_events, CONNECTED_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
 }
 
 static bool camera_pins_configured(void)
@@ -249,25 +180,25 @@ static bool send_frame(int sock, const struct sockaddr_in *destination,
 
 void app_main(void)
 {
+#if CONFIG_WASD_VIBRATION_MQTT
+    const esp_err_t motor_error = vibration_init();
+    motor_available = motor_error == ESP_OK;
+    if (!motor_available) {
+        ESP_LOGE(TAG, "Motor setup failed: %s", esp_err_to_name(motor_error));
+    }
+#endif
+
     if (!camera_pins_configured()) {
         ESP_LOGE(TAG, "Set camera GPIO pins in main/config.h first.");
         return;
     }
-    if (WIFI_SSID[0] == '\0' || strcmp(WIFI_SSID, "YOUR_WIFI_SSID") == 0) {
-        ESP_LOGE(TAG, "Set Wi-Fi and receiver settings: idf.py menuconfig -> WASD Camera Configuration.");
-        return;
-    }
-
     struct sockaddr_in destination = {
         .sin_family = AF_INET,
         .sin_port = htons(RECEIVER_PORT),
     };
-    if (inet_pton(AF_INET, RECEIVER_IP, &destination.sin_addr) != 1) {
-        ESP_LOGE(TAG, "Invalid RECEIVER_IP");
-        return;
-    }
-
-    wifi_init();
+    ESP_ERROR_CHECK(wifi_link_start());
+    EventGroupHandle_t wifi_events = wifi_link_events();
+    xEventGroupWaitBits(wifi_events, WIFI_LINK_CONNECTED_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
     camera_init();
     int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (sock < 0) {
@@ -278,9 +209,14 @@ void app_main(void)
     uint32_t frame_id = 0, sent_frames = 0, dropped_frames = 0;
     uint64_t sent_bytes = 0;
     int64_t last_log = esp_timer_get_time();
-    ESP_LOGI(TAG, "VGA JPEG -> %s:%d", RECEIVER_IP, RECEIVER_PORT);
+    ESP_LOGI(TAG, "VGA JPEG UDP port: %d", RECEIVER_PORT);
     while (1) {
-        xEventGroupWaitBits(wifi_events, CONNECTED_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
+        xEventGroupWaitBits(wifi_events, WIFI_LINK_CONNECTED_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
+        destination.sin_addr.s_addr = wifi_link_receiver_ipv4();
+        if (!destination.sin_addr.s_addr) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
         camera_fb_t *fb = esp_camera_fb_get();
         if (fb == NULL) {
             ESP_LOGW(TAG, "Camera capture failed");

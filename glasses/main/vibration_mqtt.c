@@ -20,8 +20,10 @@
 #include "mqtt_client.h"
 
 #if CONFIG_WASD_VIBRATION_PHONE_BROKER
+#include "esp_netif_ip_addr.h"
 #include "esp_tls.h"
 #include "mbedtls/md.h"
+#include "wifi_link.h"
 #endif
 
 enum {
@@ -74,6 +76,7 @@ static esp_mqtt_client_handle_t mqtt_client;
 
 #if CONFIG_WASD_VIBRATION_PHONE_BROKER
 static uint8_t phone_psk_bytes[32];
+static uint32_t broker_ipv4;
 static const psk_hint_key_t phone_psk = {
     .key = phone_psk_bytes,
     .key_size = sizeof(phone_psk_bytes),
@@ -233,6 +236,17 @@ static void mqtt_event(void *argument, esp_event_base_t base, int32_t event_id, 
     (void)base;
     esp_mqtt_event_handle_t event = data;
     switch ((esp_mqtt_event_id_t)event_id) {
+#if CONFIG_WASD_VIBRATION_PHONE_BROKER
+    case MQTT_EVENT_BEFORE_CONNECT: {
+        const esp_ip4_addr_t receiver = {.addr = wifi_link_receiver_ipv4()};
+        if (receiver.addr && receiver.addr != broker_ipv4) {
+            char uri[32];
+            snprintf(uri, sizeof(uri), "mqtts://" IPSTR ":%d", IP2STR(&receiver), BROKER_PORT);
+            if (esp_mqtt_client_set_uri(event->client, uri) == ESP_OK) broker_ipv4 = receiver.addr;
+        }
+        break;
+    }
+#endif
     case MQTT_EVENT_CONNECTED:
         ready = false;
         subscription_id = esp_mqtt_client_subscribe(event->client, command_topic, 1);
@@ -332,11 +346,15 @@ esp_err_t vibration_mqtt_start(EventGroupHandle_t wifi_ready, EventBits_t have_i
         ESP_LOGW(TAG, "Configure the phone pairing key in WASD phone link");
         return ESP_ERR_INVALID_ARG;
     }
+    const esp_ip4_addr_t receiver = {.addr = wifi_link_receiver_ipv4()};
+    char hostname[IP4ADDR_STRLEN_MAX];
+    snprintf(hostname, sizeof(hostname), IPSTR, IP2STR(&receiver));
+    broker_ipv4 = receiver.addr;
 #endif
 
     const esp_mqtt_client_config_t config = {
 #if CONFIG_WASD_VIBRATION_PHONE_BROKER
-        .broker.address.hostname = CONFIG_WASD_RECEIVER_IP,
+        .broker.address.hostname = hostname,
         .broker.verification.psk_hint_key = &phone_psk,
 #else
         .broker.address.hostname = CONFIG_WASD_VIBRATION_MQTT_HOST,

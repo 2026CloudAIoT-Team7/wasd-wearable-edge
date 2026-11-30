@@ -3,8 +3,6 @@
 #include "sdkconfig.h"
 
 // Environment settings: idf.py menuconfig -> WASD Camera Configuration
-#define WIFI_SSID CONFIG_WASD_WIFI_SSID
-#define WIFI_PASSWORD CONFIG_WASD_WIFI_PASSWORD
 #define RECEIVER_IP CONFIG_WASD_RECEIVER_IP
 #define RECEIVER_PORT CONFIG_WASD_RECEIVER_PORT
 #define JPEG_QUALITY CONFIG_WASD_JPEG_QUALITY

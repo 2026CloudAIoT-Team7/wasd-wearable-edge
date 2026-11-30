@@ -66,6 +66,16 @@ esp_err_t vibration_init(void)
                         pin != CONFIG_WASD_MIC_DATA_GPIO,
                         ESP_ERR_INVALID_ARG, TAG, "Invalid or shared vibration GPIO: %d", pin);
 
+    const gpio_config_t idle_output = {
+        .pin_bit_mask = 1ULL << pin,
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_ENABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    ESP_RETURN_ON_ERROR(gpio_set_level(pin, 0), TAG, "Motor idle level setup failed");
+    ESP_RETURN_ON_ERROR(gpio_config(&idle_output), TAG, "Motor idle output setup failed");
+
     const ledc_timer_config_t timer = {
         .speed_mode = PWM_MODE,
         .duty_resolution = PWM_BITS,
