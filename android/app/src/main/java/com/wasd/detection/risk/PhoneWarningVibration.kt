@@ -16,6 +16,14 @@ internal class PhoneWarningVibration(context: Context) {
         // Alert once per grade until the scene clears. Give an escalation its own pattern.
         if (level <= alertedLevel) return
         alertedLevel = level
+        vibrate(level)
+    }
+
+    fun sampleCaution() {
+        if (alertedLevel == 0) vibrate(1)
+    }
+
+    private fun vibrate(level: Int) {
         val effect = if (level == 1) {
             VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE)
         } else {

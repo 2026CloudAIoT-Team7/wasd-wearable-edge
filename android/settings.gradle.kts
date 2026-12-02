@@ -27,4 +27,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "WasdViewer"
-include(":app", ":camudp", ":record", ":sensors")
+include(":app", ":camudp", ":wasd")

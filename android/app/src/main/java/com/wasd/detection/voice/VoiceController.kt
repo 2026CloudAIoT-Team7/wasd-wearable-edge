@@ -32,6 +32,7 @@ internal class VoiceController(
             withInbox {
                 inbox.recoverTranscriptions(scope)
                 inbox.latest(scope)?.let { showResult(it) }
+                if (currentLocation() != null) inbox.resumeLocationSearches(scope)
             }
         }
         poll = worker.scheduleWithFixedDelay(::processJobs, 0, 3, TimeUnit.SECONDS)
@@ -42,6 +43,17 @@ internal class VoiceController(
         worker.execute {
             withInbox { inbox.retry(scope) }
             processJobs()
+        }
+    }
+
+    fun locationAvailable() {
+        if (closed) return
+        worker.execute {
+            withInbox {
+                if (currentLocation() == null) return@withInbox
+                inbox.resumeLocationSearches(scope)
+                processJobs()
+            }
         }
     }
 
@@ -150,10 +162,10 @@ internal class VoiceController(
     private fun processPending() = withInbox {
         for (job in inbox.due(scope)) {
             if (closed) break
-            val position = try { location() } catch (_: SecurityException) { null }
-            if (position == null || !position.valid()) {
+            val position = currentLocation()
+            if (position == null) {
                 val status = "인식한 음성 · ${job.text}\n현재 위치를 기다리고 있습니다."
-                inbox.update(scope, job, "pending", status, job.attempts, 10000)
+                inbox.update(scope, job, "waiting_location", status, job.attempts, 10000)
                 showResult(status)
                 continue
             }
@@ -177,6 +189,9 @@ internal class VoiceController(
             }
         }
     }
+
+    private fun currentLocation(): Coordinates? =
+        try { location()?.takeIf(Coordinates::valid) } catch (_: SecurityException) { null }
 
     private companion object {
         const val selectionHint = "버튼을 눌러 후보 번호를 말씀해 주세요. 원하는 곳이 없으면 다시 또는 새 목적지를 말씀해 주세요."

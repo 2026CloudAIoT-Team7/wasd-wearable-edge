@@ -78,7 +78,7 @@ internal class VoiceInbox private constructor(context: Context) : SQLiteOpenHelp
             putNull("pcm")
         }
         if (state == "pending" || state == "retry_input") {
-            db.execSQL("UPDATE utterances SET state='superseded' WHERE scope=? AND state IN ('pending', 'search_error')",
+            db.execSQL("UPDATE utterances SET state='superseded' WHERE scope=? AND state IN ('pending', 'waiting_location', 'search_error')",
                 arrayOf(scope))
         }
         db.update("utterances", values, "scope=? AND id=?", arrayOf(scope, id))
@@ -134,7 +134,7 @@ internal class VoiceInbox private constructor(context: Context) : SQLiteOpenHelp
 
     fun due(scope: String): List<VoiceJob> =
         readableDatabase.rawQuery("""SELECT id, transcript, attempts FROM utterances
-            WHERE scope=? AND state='pending' AND due<=? ORDER BY rowid LIMIT 4""",
+            WHERE scope=? AND state IN ('pending', 'waiting_location') AND due<=? ORDER BY rowid LIMIT 4""",
             arrayOf(scope, System.currentTimeMillis().toString())).use { cursor ->
             buildList { while (cursor.moveToNext()) add(VoiceJob(cursor.getString(0), cursor.getString(1), cursor.getInt(2))) }
         }
@@ -152,7 +152,11 @@ internal class VoiceInbox private constructor(context: Context) : SQLiteOpenHelp
     fun retry(scope: String) {
         writableDatabase.execSQL("""UPDATE utterances SET state='pending', attempts=0, due=0
             WHERE rowid = (SELECT rowid FROM utterances WHERE scope=?
-               AND state IN ('pending', 'search_error') ORDER BY rowid DESC LIMIT 1)""", arrayOf(scope))
+               AND state IN ('pending', 'waiting_location', 'search_error') ORDER BY rowid DESC LIMIT 1)""", arrayOf(scope))
+    }
+
+    fun resumeLocationSearches(scope: String) {
+        writableDatabase.execSQL("UPDATE utterances SET due=0 WHERE scope=? AND state='waiting_location'", arrayOf(scope))
     }
 
     companion object {

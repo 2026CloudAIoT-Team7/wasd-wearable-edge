@@ -24,12 +24,15 @@ internal interface VibrationOutput : AutoCloseable {
     fun submit(level: Int?)
 }
 
+internal enum class PhoneBrokerState { WAITING, ONLINE, UNAVAILABLE }
+
 internal class PhoneVibrationBroker(
     private val deviceId: String,
     pairingKey: ByteArray,
     private val onStatus: (String) -> Unit,
     private val saveRecording: (Recording) -> Boolean,
     private val vibrationEnabled: Boolean,
+    private val onLinkChanged: (PhoneBrokerState) -> Unit = {},
 ) : VibrationOutput {
     private data class Sample(val level: Int, val time: Long)
 
@@ -56,13 +59,19 @@ internal class PhoneVibrationBroker(
                     if (closed) return@execute
                     it.reuseAddress = true
                     it.bind(InetSocketAddress("0.0.0.0", PORT), 4)
-                    postStatus("휴대폰 MQTT 브로커 대기 · TLS-PSK $PORT")
+                    onDeliveryThread {
+                        reportLink(PhoneBrokerState.WAITING)
+                        show("휴대폰 MQTT 브로커 대기 · TLS-PSK $PORT")
+                    }
                     while (!closed) accept(it.accept())
                 }
             } catch (e: Exception) {
                 if (!closed) {
                     Log.w("PhoneVibrationBroker", "Could not start the phone's MQTT listener", e)
-                    postStatus("휴대폰 MQTT 브로커를 열 수 없습니다.")
+                    onDeliveryThread {
+                        reportLink(PhoneBrokerState.UNAVAILABLE)
+                        show("휴대폰 MQTT 브로커를 열 수 없습니다.")
+                    }
                 }
             }
         }
@@ -102,6 +111,7 @@ internal class PhoneVibrationBroker(
                         closeQuietly(session)
                         session = connected
                         online = false
+                        reportLink(PhoneBrokerState.WAITING)
                         delivery.reset()
                         show("C6 접속 · 진동 준비 대기")
                     }
@@ -140,6 +150,7 @@ internal class PhoneVibrationBroker(
             val next = data.opt("online") as? Boolean ?: return
             if (online != next) delivery.reset()
             online = next
+            reportLink(if (online) PhoneBrokerState.ONLINE else PhoneBrokerState.WAITING)
             show(if (online) "C6 온라인 · 휴대폰 MQTT 연결됨" else "C6 오프라인")
             return
         }
@@ -176,11 +187,14 @@ internal class PhoneVibrationBroker(
     private fun disconnect() {
         session = null
         online = false
+        reportLink(PhoneBrokerState.WAITING)
         delivery.reset()
         show("C6 오프라인 · 휴대폰 MQTT 브로커 대기")
     }
 
-    private fun postStatus(status: String) = onDeliveryThread { show(status) }
+    private fun reportLink(state: PhoneBrokerState) {
+        main.post { if (!closed) onLinkChanged(state) }
+    }
 
     private fun show(status: String) {
         if (lastStatus == status) return

@@ -4,67 +4,38 @@ Android Studio에서 이 폴더를 열고 목적에 맞는 실행 구성을 선�
 
 | 실행 구성 | 휴대폰 앱 | 용도 |
 |---|---|---|
+| `wasd` | WASD | 안경 연결 상태 확인, 보행 위험 경고, 음성 목적지 및 경로 안내 |
 | `app` | WASD 분석 | [객체 검출·추적과 ESP32 실시간 영상 MP4 녹화](app/README.md) |
-| `record` | WASD Record | ESP32 영상 미리보기와 MP4 녹화 |
-| `sensors` | WASD 센서 | 휴대폰 GPS와 나침반 확인 |
 
-## WASD Record · 영상 녹화
+두 앱은 CAM2 영상 수신 모듈 `camudp`와 `gradle/walking-app.gradle`의 공용 빌드 설정을 사용합니다. `wasd`는 `app`의 분석 코드와 리소스도 함께 사용합니다.
 
-Freenove ESP32-S3 + OV2640에서 보내는 VGA 640×480 JPEG 영상을 Wi-Fi UDP로 수신합니다.
-C++ 수신 → Kotlin 미리보기 → H.264 MP4 녹화 순서로 동작합니다. Android 10(API 29) 이상을 지원합니다.
+## WASD · 보행 안내
 
-## 실행
+Android Studio에서 `wasd`를 실행하세요. 앱 ID는 `com.wasd.mobile`입니다.
 
-1. Android Studio에서 이 `android` 폴더를 열고 Gradle Sync를 완료하세요.
-2. 휴대폰의 개발자 옵션에서 USB 디버깅을 켜고 USB로 연결하세요. 휴대폰의 디버깅 허용 창을 승인하세요.
-3. Android Studio 상단에서 실행 구성 `record`와 휴대폰을 선택하고 Run(▶)을 누르세요.
-4. 휴대폰의 2.4 GHz 핫스팟을 켜세요.
-5. S3에 펌웨어를 올리고 BLE로 핫스팟 이름과 비밀번호를 등록하세요. [S3 최초 Wi-Fi 등록](../glasses/README.md#최초-wi-fi-등록)
-6. 앱에서 **수신 시작**을 누르세요. 로컬 네트워크 권한 창이 나오면 허용하세요.
-7. 영상이 표시되면 **녹화 시작 → 녹화 중지**를 누르세요. 파일은 **Movies/WasdViewer**에 저장됩니다.
-   갤러리 또는 앱의 **영상 열기**로 확인하실 수 있습니다.
+1. **안경 연결 시작 → 안경 확인**에서 **장치 ID와 연결 키**를 눌러 안경과 같은 ID와 64자리 연결 키를 입력하세요. 음성 목적지를 사용하려면 여기에 OpenAI API 키도 입력하세요. 저장한 키는 Android Keystore로 암호화합니다.
+2. **이 안경 사용**을 누르고 두 기기를 같은 2.4 GHz Wi-Fi 또는 휴대폰 핫스팟에 연결하세요. 새 안경에 Wi-Fi를 등록할 때는 **설정 → 안경 연결 관리 → 연결 정보**에서 Bluetooth 등록을 열 수 있습니다.
+3. **안경 연결 시작**을 누르면 앱이 UDP 5000에서 영상 수신을 시작합니다. 로컬 네트워크 권한을 요청하면 허용하세요. **안경 확인**과 **안경 연결**의 캐릭터 자리에 480×640 세로 영상이 자동으로 나타납니다. 신호가 끊기면 캐릭터로 돌아갑니다. 연결 중에는 홈의 **WASD 선글라스** 카드를 눌러 영상을 다시 볼 수 있습니다.
+4. 영상이 들어오면 보행 분석과 위험 경고가 자동으로 시작되고, **안경 확인**과 **안경 연결**에서 탐지된 객체의 박스가 표시됩니다. **보행 분석 중지**는 현재 영상에 적용되며, 영상이 끊겼다가 다시 들어오거나 앱을 다시 열면 분석이 자동으로 시작됩니다. **연결 상태 확인**에서는 카메라와 음성·안경 진동 연결을 각각 확인할 수 있습니다. 음성 목적지와 경로 안내에는 위치 권한이 필요합니다.
 
-공유기의 게스트 네트워크/클라이언트 격리 기능이 켜져 있으면 기기 간 UDP가 차단될 수 있습니다.
-휴대폰과 S3가 별도 공유기에 연결된 구성에서는 펌웨어의 **Receiver IPv4 address**에 휴대폰의 Wi-Fi IPv4를 지정하세요.
-플레이스토어 등록은 필요하지 않습니다. USB는 설치·디버깅에만 사용하며 영상은 Wi-Fi로 받습니다.
+`./gradlew :wasd:assembleDebug`로 빌드하면 `wasd/build/outputs/apk/debug/wasd-debug.apk`가 생성됩니다. 다른 앱이 UDP 5000 또는 MQTT 8883을 사용 중이면 해당 앱의 수신을 먼저 중지하세요.
 
-## 동작 범위
+## WASD 분석 · 영상 분석과 녹화
 
-- 포트: UDP 5000, 프로토콜: `glasses/main/stream_protocol.h`의 CAM2입니다.
-- 화면을 켜 둔 상태에서 사용합니다. 앱을 벗어나거나 화면을 끄면 수신을 중지하고 녹화를 마무리합니다.
-- 640×480 JPEG를 수신한 뒤 시계 방향으로 90도 회전합니다. 미리보기와 녹화 모두 480×640 프레임을 사용하며, 녹화는 음성 없이 2Mbps H.264 MP4로 저장합니다.
-- 30FPS는 인코더 설정값입니다. 실제 FPS는 ESP32·Wi-Fi·휴대폰 성능에 따라 달라집니다.
-  화면에는 디코딩 FPS가 표시됩니다. UDP 누락 프레임을 복원하지 않습니다.
-- 촬영 시각을 MP4 타임스탬프로 사용하므로 중간 프레임이 빠져도 영상 시간이 압축되지 않습니다.
-- 2초간 새 촬영 시각의 패킷이 없다가 다시 수신되면 새 세션으로 처리하고 기존 녹화를 끝냅니다.
-  카메라 재부팅/재연결 뒤에는 녹화 버튼을 다시 눌러 주세요.
-- 수신 조각은 최대 4개 프레임·200ms까지만 보관합니다. 미리보기·분석 대기열은 최신 프레임만 유지합니다.
-- Android 17 이상에서는 로컬 네트워크 런타임 권한을 요청합니다.
-  앱이 직접 만든 영상만 저장하므로 전체 갤러리 접근이나 휴대폰 카메라·마이크 권한은 요청하지 않습니다.
-  [로컬 네트워크 권한](https://developer.android.com/privacy-and-security/local-network-permission),
-  [MediaStore 저장](https://developer.android.com/training/data-storage/shared/media) 문서를 따릅니다.
+Android Studio에서 `app`을 실행한 뒤 **UDP 수신 → 녹화 시작 → 녹화 중지**를 누르세요. 녹화 파일은 `Movies/WasdViewer`에 저장되며 **영상 테스트**에서 열 수 있습니다. [분석 앱 실행 안내](app/README.md)
 
-## 나중에 Python 분석 연결
-
-`FrameAnalyzer.analyze(frame)`에 완성된 JPEG(`frame.jpeg`), 프레임 번호, ESP32 촬영 시각, 세션이 전달됩니다.
-`StreamController(applicationContext, this, analyzer = ...)`로 구현체를 주입하세요.
-별도 작업 스레드에서 처리하며 분석이 느리면 대기 중인 이전 프레임을 최신 프레임으로 교체합니다.
-JPEG 배열은 읽기 전용으로 취급하세요. 분석 함수는 제한된 시간 내에 반환해야 합니다.
-
-현재 Python 런타임이나 AI 모델은 포함하지 않았습니다. 사용할 모델이 정해지면 Chaquopy 등의
-Android Python 런타임을 추가하고 이 인터페이스에서 호출하실 수 있습니다.
+두 앱은 S3가 UDP 5000으로 보내는 CAM2 JPEG를 수신합니다. 로컬 네트워크 권한을 요청하면 허용하세요. 공유기에서 클라이언트 격리가 켜져 있으면 기기 간 통신이 차단될 수 있습니다. [안경의 최초 Wi-Fi 등록](../glasses/README.md#최초-wi-fi-등록)
 
 ## 빌드·검증
 
 Android Studio SDK Manager에서 SDK 37, NDK 28.2.13676358, CMake 3.22.1을 설치하세요.
-Gradle JVM은 Android Studio에 포함된 JBR 25를 사용합니다.
+Gradle JVM은 Android Studio에 포함된 JBR 25를 사용합니다. 두 앱의 Python 3.12 빌드 환경과 `object-detected-info` 설정은 [저장소의 빌드 안내](../README.md#android-앱-빌드)를 참고하세요.
 
 ```bash
-./gradlew :record:assembleDebug :camudp:testDebugUnitTest :record:lintDebug
+./gradlew :app:assembleDebug :wasd:assembleDebug :app:testDebugUnitTest :camudp:testDebugUnitTest
 ```
 
-APK는 `record/build/outputs/apk/debug/record-debug.apk`에 생성됩니다.
-실제 기기가 연결되면 `./gradlew :record:connectedDebugAndroidTest`로 인코딩·저장 검증을 실행할 수 있습니다.
+분석 앱 APK는 `app/build/outputs/apk/debug/app-debug.apk`에, 보행 안내 앱 APK는 `wasd/build/outputs/apk/debug/wasd-debug.apk`에 생성됩니다.
 
 C++ 재조립 코드는 Android 기기 없이도 검사할 수 있습니다.
 
@@ -73,9 +44,3 @@ cmake -S camudp/src/main/cpp -B /tmp/wasd-receiver-test
 cmake --build /tmp/wasd-receiver-test
 ctest --test-dir /tmp/wasd-receiver-test --output-on-failure
 ```
-
-2026-11-19 검증: Debug APK 빌드, lint 오류 0개, 분석 대기열 단위 테스트,
-C++ 재조립/실제 JNI UDP 루프백 테스트를 통과했습니다. Android 17 에뮬레이터에서
-MP4 저장·촬영 간격·영상 상하 방향·빈 녹화 삭제·잘못된 시각 처리도 통과했습니다.
-합성 VGA JPEG를 UDP로 보내 앱 미리보기와 녹화 버튼을 통한 파일 생성까지 확인했습니다.
-실제 ESP32와 휴대폰 사이의 Wi-Fi 연결 및 FPS는 아직 측정하지 않았습니다.

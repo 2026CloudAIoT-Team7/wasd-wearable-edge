@@ -16,11 +16,12 @@ import java.util.concurrent.TimeUnit
 internal class PhoneLocation(private val context: Context, private val onStatus: (String) -> Unit) : LocationListener {
     private val manager = context.getSystemService(LocationManager::class.java)
     @Volatile private var latest: Location? = null
+    private var onCoordinatesAvailable: (() -> Unit)? = null
 
     fun permitted() = has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)
     private fun has(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    fun coordinates(): Coordinates? = recentFix(60)?.let { Coordinates(it.latitude, it.longitude) }
+    fun coordinates(): Coordinates? = recentFix(60)?.let { Coordinates(it.latitude, it.longitude).takeIf(Coordinates::valid) }
 
     fun navigationFix(): NavigationFix? {
         val fix = recentFix(12) ?: return null
@@ -36,8 +37,9 @@ internal class PhoneLocation(private val context: Context, private val onStatus:
         return fix.takeIf { age in 0..TimeUnit.SECONDS.toNanos(maxAgeSeconds) }
     }
 
-    fun start() {
+    fun start(onCoordinatesAvailable: (() -> Unit)? = null) {
         stop()
+        this.onCoordinatesAvailable = onCoordinatesAvailable
         if (!permitted()) {
             onStatus("목적지 검색과 경로 안내에 위치 권한이 필요합니다.")
             return
@@ -66,7 +68,10 @@ internal class PhoneLocation(private val context: Context, private val onStatus:
     }
 
     private fun accept(location: Location) {
-        if (location.elapsedRealtimeNanos >= (latest?.elapsedRealtimeNanos ?: 0L)) latest = location
+        if (location.elapsedRealtimeNanos < (latest?.elapsedRealtimeNanos ?: 0L)) return
+        val hadCoordinates = coordinates() != null
+        latest = location
+        if (!hadCoordinates && coordinates() != null) onCoordinatesAvailable?.invoke()
     }
 
     override fun onLocationChanged(location: Location) {
@@ -85,5 +90,6 @@ internal class PhoneLocation(private val context: Context, private val onStatus:
     fun stop() {
         try { manager?.removeUpdates(this) } catch (_: SecurityException) { }
         latest = null
+        onCoordinatesAvailable = null
     }
 }

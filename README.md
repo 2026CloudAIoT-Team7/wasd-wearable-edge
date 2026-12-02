@@ -1,38 +1,37 @@
 # WASD 웨어러블 보행 보조
 
-ESP32-S3 안경 카메라와 Android 휴대폰을 연결해 보행 중 객체를 추적하고 위험도 경고를 전달합니다. WASD 분석 앱은 실시간 영상과 저장된 MP4를 분석하며, 음성으로 목적지를 검색하고 보행 경로를 안내하는 기능도 제공합니다.
+ESP32-S3 안경 카메라와 Android 휴대폰을 연결해 보행 중 객체를 추적하고 위험도 경고를 전달합니다. WASD 앱은 안경 연결과 음성 목적지·보행 경로 안내를 제공합니다. WASD 분석 앱은 실시간 영상을 분석·녹화하고 저장된 MP4도 분석할 수 있습니다.
 
 ## 저장소 구성
 
 | 경로 | 역할 |
 | --- | --- |
+| [`android/wasd`](android/wasd/) | WASD. 안경 연결, 보행 위험 경고, 음성 목적지 선택 및 경로 안내 |
 | [`android/app`](android/app/README.md) | WASD 분석. YOLO26n 객체 검출·추적, 실시간 영상 MP4 녹화, 위험도 TTS와 진동, 음성 목적지 선택 및 경로 안내 |
-| [`android/record`](android/record/) | WASD Record. 안경 카메라 영상 미리보기와 H.264 MP4 녹화 |
-| [`android/sensors`](android/sensors/) | WASD 센서. 휴대폰 GPS와 방위 표시, 위치 전송 시험 |
-| [`android/camudp`](android/camudp/) | Android 앱에서 사용하는 CAM2 UDP 프레임 재조립 모듈 |
+| [`android/camudp`](android/camudp/) | `app`과 `wasd`가 공유하는 CAM2 UDP 수신 모듈 |
 | [`glasses`](glasses/README.md) | Freenove ESP32-S3 한 대에서 OV2640 영상 송신, 버튼 녹음, PWM 진동 출력 |
 
 통합 안경은 S3의 카메라 영상과 버튼 녹음을 같은 휴대폰으로 보내고, 휴대폰 내장 브로커로 진동 명령을 받습니다. 앱의 **C6 연결 키**, **C6 온라인** 표시는 이 구성에서 S3를 가리킵니다.
 
 ## Android 앱 빌드
 
-Android 10(API 29) 이상을 대상으로 합니다. Android Studio의 JBR 25, SDK 37, NDK `28.2.13676358`, CMake `3.22.1`을 사용합니다. 분석 앱 빌드에는 Python 3.12와 `object-detected-info` 저장소가 필요합니다.
+Android 10(API 29) 이상을 대상으로 합니다. Android Studio의 JBR 25, SDK 37, NDK `28.2.13676358`, CMake `3.22.1`을 사용합니다. 두 앱의 빌드에 Python 3.12와 `object-detected-info` 저장소가 필요합니다.
 
 ```bash
 git clone -b develop https://github.com/TEMP-CLOUDAIOT/wasd.EM_Device.git
 git clone https://github.com/TEMP-CLOUDAIOT/object-detected-info.git
 git -C object-detected-info checkout --detach 122f83a
 cd wasd.EM_Device/android
-./gradlew :app:testDebugUnitTest :app:assembleDebug :record:assembleDebug :sensors:assembleDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug :wasd:assembleDebug
 ```
 
-`android/`를 Android Studio로 열면 `app`, `record`, `sensors` 실행 구성을 선택할 수 있습니다. 분석 앱 APK는 `android/app/build/outputs/apk/debug/app-debug.apk`에 생성됩니다. Python 저장소를 다른 위치에 두었다면 `-PobjectDetectedInfoDir=/절대경로/object-detected-info`를 사용하세요. [Android 실행 안내](android/README.md)
+`android/`를 Android Studio로 열고 보행 안내는 `wasd`, 검출·녹화 시험은 `app`을 실행하세요. APK는 각 모듈의 `build/outputs/apk/debug/`에 생성됩니다. Python 저장소를 다른 위치에 두었다면 `-PobjectDetectedInfoDir=/절대경로/object-detected-info`를 사용하세요. [Android 실행 안내](android/README.md)
 
 ## 영상 수신 및 분석
 
 - WASD 분석 앱에서 **UDP 수신 → 녹화 시작 → 녹화 중지**를 누르면 방향이 보정된 MP4가 `Movies/WasdViewer`에 저장됩니다. **영상 테스트**에서 저장한 영상을 열어 검출 결과와 위험도 경고를 확인할 수 있습니다.
 - **실시간 영상**을 받으려면 S3에 펌웨어를 올린 뒤 BLE로 휴대폰의 2.4 GHz 핫스팟 정보를 등록하세요. 로컬 빌드 설정은 `glasses/main/Kconfig.projbuild`에서 관리하며 수신 포트는 UDP `5000`입니다. [최초 Wi-Fi 등록](glasses/README.md#최초-wi-fi-등록)
-- 카메라 펌웨어를 플래시한 뒤 WASD 분석의 **UDP 수신** 또는 WASD Record의 **수신 시작**을 선택하세요. Android에서 로컬 네트워크 권한을 요청하면 허용해 주세요. [카메라 빌드·패킷 규격](glasses/README.md)
+- 카메라 펌웨어를 플래시한 뒤 WASD의 **안경 연결 시작** 또는 WASD 분석의 **UDP 수신**을 선택하세요. Android에서 로컬 네트워크 권한을 요청하면 허용해 주세요. [카메라 빌드·패킷 규격](glasses/README.md)
 
 ## 음성 목적지와 경고
 

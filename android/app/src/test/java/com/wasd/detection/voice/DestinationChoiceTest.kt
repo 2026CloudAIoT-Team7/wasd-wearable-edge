@@ -26,6 +26,14 @@ class DestinationChoiceTest {
             interpretDestinationReply("숭실대입구역 2번 출구", choices))
     }
 
+    @Test fun stopNavigationIsRecognizedFromTheCompleteUtterance() {
+        assertEquals(DestinationReply.StopNavigation, interpretDestinationReply("안내 종료.", null))
+        assertEquals(DestinationReply.StopNavigation,
+            interpretDestinationReply("경로 안내를 종료해 주세요.", choices.copy(selectedIndex = 0)))
+        assertEquals(DestinationReply.Search("안내 종료 카페"),
+            interpretDestinationReply("안내 종료 카페", choices))
+    }
+
     @Test fun exactNamesRequireAUniqueMatch() {
         assertEquals(DestinationReply.Select(1), interpretDestinationReply("숭실대입구역으로 가 주세요", choices))
         val duplicate = choices.copy(places = listOf(gate, gate.copy(placeId = "other", address = "다른 주소")))

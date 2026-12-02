@@ -363,7 +363,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshLocation() {
-        location.start()
+        location.start { voice?.locationAvailable() }
         locationButton.visibility = if (location.permitted()) View.GONE else View.VISIBLE
     }
 

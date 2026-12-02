@@ -30,6 +30,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import com.wasd.detection.R
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -327,6 +328,10 @@ internal class GlassesSetupActivity : Activity() {
                         val message = if (saved) R.string.glasses_connected else R.string.glasses_connected_save_failed
                         status.text = getString(message, address)
                         setResult(RESULT_OK, Intent().putExtra(EXTRA_NAME, glasses.name))
+                        if (intent.getBooleanExtra(EXTRA_RETURN_ON_CONNECTION, false)) {
+                            if (!saved) Toast.makeText(this, status.text, Toast.LENGTH_LONG).show()
+                            finish()
+                        }
                     },
                     onFailure = { failure ->
                         if (entered == null) form.visibility = View.VISIBLE
@@ -390,6 +395,7 @@ internal class GlassesSetupActivity : Activity() {
 
     companion object {
         const val EXTRA_NAME = "com.wasd.detection.glasses.NAME"
+        const val EXTRA_RETURN_ON_CONNECTION = "com.wasd.detection.glasses.RETURN_ON_CONNECTION"
         private const val REQUEST_PERMISSIONS = 1
         private const val REQUEST_ENABLE = 2
         private val SETUP_CODE = Regex("[0-9a-f]{32}")

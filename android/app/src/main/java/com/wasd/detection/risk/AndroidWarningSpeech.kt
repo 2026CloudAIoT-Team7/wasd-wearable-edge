@@ -2,7 +2,6 @@ package com.wasd.detection.risk
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.os.Handler
 import android.os.Looper
@@ -23,7 +22,8 @@ internal class AndroidWarningSpeech(
     private var closed = false
     private var binding = 0
     private var utteranceId: String? = null
-    private var speakingDestination = false
+    private enum class Playback { WARNING, DESTINATION, SAMPLE }
+    private var playback: Playback? = null
     private var pendingDestination: String? = null
     private var queuedDestination: String? = null
     private var nextId = 0L
@@ -31,7 +31,7 @@ internal class AndroidWarningSpeech(
     private var reportedProblem: String? = null
 
     val isSpeaking: Boolean
-        get() = utteranceId != null && !speakingDestination
+        get() = playback == Playback.WARNING
 
     fun connect(useSamsung: Boolean, preferredVoice: String?) {
         if (closed || engine != null) return
@@ -109,7 +109,13 @@ internal class AndroidWarningSpeech(
 
     fun speak(text: String, interrupt: Boolean): Boolean {
         if (isSpeaking && !interrupt) return false
-        return play(text, destination = false)
+        return play(text, Playback.WARNING)
+    }
+
+    /** Real warnings and route announcements can interrupt a settings preview. */
+    fun speakSample(text: String): Boolean {
+        if (playback == Playback.WARNING || playback == Playback.DESTINATION) return false
+        return play(text, Playback.SAMPLE)
     }
 
     fun announceDestination(text: String?, afterCurrent: Boolean = false) {
@@ -119,26 +125,26 @@ internal class AndroidWarningSpeech(
         }
         queuedDestination = null
         pendingDestination = text
-        if (speakingDestination) stopActiveUtterance()
+        if (playback == Playback.DESTINATION || (text != null && playback == Playback.SAMPLE)) stopActiveUtterance()
         playDestinationWhenIdle()
     }
 
     private fun playDestinationWhenIdle() {
         val text = pendingDestination ?: return
-        if (ready && utteranceId == null && !play(text, destination = true)) {
+        if (ready && utteranceId == null && !play(text, Playback.DESTINATION)) {
             pendingDestination = null
             queuedDestination = null
         }
     }
 
-    private fun play(text: String, destination: Boolean): Boolean {
+    private fun play(text: String, kind: Playback): Boolean {
         val tts = engine ?: return false
         if (!ready || closed || text.isBlank()) return false
         val previous = utteranceId
-        val previouslyDestination = speakingDestination
-        val id = if (destination) "destination-${nextId++}" else "risk-warning-${nextId++}"
+        val previousPlayback = playback
+        val id = "${kind.name}-${nextId++}"
         utteranceId = id
-        speakingDestination = destination
+        playback = kind
         val accepted = try {
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
         } catch (_: RuntimeException) {
@@ -148,7 +154,7 @@ internal class AndroidWarningSpeech(
             main.post { if (id == utteranceId) report(null) }
         } else {
             utteranceId = previous
-            speakingDestination = previouslyDestination
+            playback = previousPlayback
             report("Android 음성을 재생할 수 없습니다.")
         }
         return accepted
@@ -157,12 +163,12 @@ internal class AndroidWarningSpeech(
     private fun complete(id: String?, problem: String? = null) {
         main.post {
             if (id != null && id == utteranceId && !closed) {
-                if (speakingDestination) {
+                if (playback == Playback.DESTINATION) {
                     pendingDestination = queuedDestination
                     queuedDestination = null
                 }
                 utteranceId = null
-                speakingDestination = false
+                playback = null
                 report(problem)
                 playDestinationWhenIdle()
             }
@@ -190,12 +196,22 @@ internal class AndroidWarningSpeech(
 
     private fun stopActiveUtterance() {
         utteranceId = null
-        speakingDestination = false
+        playback = null
         try {
             engine?.stop()
         } catch (_: RuntimeException) {
             // A disconnected engine has no utterance left to stop.
         }
+    }
+
+    /** Resume pending directions when a settings change requires binding a new engine. */
+    fun switchEngine(useSamsung: Boolean, preferredVoice: String?) {
+        val pending = pendingDestination
+        val queued = queuedDestination
+        disconnect()
+        pendingDestination = pending
+        queuedDestination = queued
+        connect(useSamsung, preferredVoice)
     }
 
     fun disconnect() {
@@ -227,7 +243,7 @@ internal class AndroidWarningSpeech(
 
         fun samsungAvailable(context: Context): Boolean {
             val intent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE).setPackage(SAMSUNG_ENGINE)
-            return context.packageManager.queryIntentServices(intent, PackageManager.MATCH_DEFAULT_ONLY).isNotEmpty()
+            return context.packageManager.queryIntentServices(intent, 0).isNotEmpty()
         }
     }
 }
