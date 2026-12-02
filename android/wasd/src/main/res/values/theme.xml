@@ -1,0 +1,12 @@
+<resources>
+    <string name="wasd_name">WASD</string>
+    <color name="wasd_art_background">#165DFF</color>
+    <style name="WasdTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F5F8FD</item>
+        <item name="android:colorAccent">#1649CF</item>
+        <item name="android:statusBarColor">#F5F8FD</item>
+        <item name="android:navigationBarColor">#F5F8FD</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>

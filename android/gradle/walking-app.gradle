@@ -1,0 +1,49 @@
+// Both launchers use the same detector, Python risk evaluator and device protocols.
+android {
+    namespace = "com.wasd.detection"
+    compileSdk = 37
+    defaultConfig {
+        minSdk = 29
+        targetSdk = 37
+        ndk { abiFilters.addAll(["arm64-v8a", "x86_64"]) }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    packaging.resources.merges.add("META-INF/LICENSE.md")
+}
+
+def upstream = rootProject.file(providers.gradleProperty("objectDetectedInfoDir")
+    .getOrElse("../../object-detected-info"))
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        def interpreter = providers.gradleProperty("detectionBuildPython").orNull
+        if (interpreter != null) buildPython(interpreter)
+        pip { install("numpy==1.26.2") }
+    }
+    sourceSets.getByName("main") {
+        srcDir(rootProject.file("app/src/main/python"))
+        srcDir(upstream)
+        include("object_detected_info/**/*.py", "examples/example_window.py", "android_risk.py",
+            "Risk_level_algorithm/**/*.py", "Risk_level_algorithm/README.md")
+    }
+}
+
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("PythonSources") }.configureEach {
+    inputs.file(new File(upstream, "object_detected_info/__init__.py"))
+    inputs.file(new File(upstream, "examples/example_window.py"))
+}
+
+dependencies {
+    implementation(project(":camudp"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
+    implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
+    implementation("org.bouncycastle:bctls-jdk18on:1.87")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation("com.github.espressif:esp-idf-provisioning-android:lib-2.4.4") {
+        transitive = false
+    }
+    implementation("com.google.protobuf:protobuf-javalite:3.25.5")
+}

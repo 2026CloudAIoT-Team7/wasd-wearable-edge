@@ -1,0 +1,9 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/wasd_art_background" />
+    <foreground>
+        <layer-list>
+            <item android:width="72dp" android:height="66.22dp" android:gravity="center"
+                android:drawable="@drawable/wasd_character" />
+        </layer-list>
+    </foreground>
+</adaptive-icon>

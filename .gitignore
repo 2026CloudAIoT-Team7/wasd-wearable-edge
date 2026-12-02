@@ -1,51 +1,59 @@
+# env
+Kconfig.projbuild
+
+# Local assistant and editor settings
 .agents/
 .aws/
 .codex/
 .vscode/
 .devcontainer/
+.idea/
+*.iml
 .clangd
+.ccls-cache/
+compile_commands.json
 
-# macOS
+# Android / Gradle local files
+.gradle/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# macOS and directory metadata
 .DS_Store
 .AppleDouble
 .LSOverride
-
-# Directory metadata
 .directory
 
-# Temporary files
+# Temporary and log files
 *~
 *.swp
 *.swo
 *.bak
 *.tmp
-
-# Log files
 *.log
 
-# Build artifacts and directories
-**/build/
+# Build outputs
 build/
 *.o
 *.a
 *.out
-*.exe # For any host-side utilities compiled on Windows
+*.exe
 
-# ESP-IDF specific build outputs
+# ESP-IDF generated files (sdkconfig contains local Wi-Fi settings)
 *.bin
 *.elf
 *.map
-flasher_args.json # Generated in build directory
-sdkconfig.old
+flasher_args.json
 sdkconfig
+sdkconfig.old
 
-# ESP-IDF dependencies
-# For older versions or manual component management
-/components/.idf/
+# ESP-IDF downloaded dependencies and tools
 **/components/.idf/
-# For modern ESP-IDF component manager
 managed_components/
-# If ESP-IDF tools are installed/referenced locally to the project
 .espressif/
 
 # CMake generated files
@@ -55,31 +63,22 @@ cmake_install.cmake
 install_manifest.txt
 CTestTestfile.cmake
 
-# Python environment files
+# Python generated files and environments
 *.pyc
 *.pyo
 *.pyd
 __pycache__/
 *.egg-info/
 dist/
-
-# Virtual environment folders
 venv/
 .venv/
 env/
 
-# Language Servers
-.clangd/
-.ccls-cache/
-compile_commands.json
-
-# Windows specific
+# Windows and user-specific IDE files
 Thumbs.db
 ehthumbs.db
 Desktop.ini
-
-# User-specific configuration files
 *.user
-*.workspace # General workspace files, can be from various tools
-*.suo       # Visual Studio Solution User Options
-*.sln.docstates # Visual Studio
+*.workspace
+*.suo
+*.sln.docstates

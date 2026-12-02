@@ -1,0 +1,17 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(viewer LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(ANDROID)
+    add_library(viewer SHARED native-lib.cpp frame_assembler.cpp)
+    target_compile_options(viewer PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(viewer android log)
+else()
+    enable_testing()
+    add_executable(frame_assembler_test tests/frame_assembler_test.cpp frame_assembler.cpp)
+    target_include_directories(frame_assembler_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(frame_assembler_test PRIVATE -Wall -Wextra -Wpedantic)
+    add_test(NAME frame_assembler COMMAND frame_assembler_test)
+endif()
